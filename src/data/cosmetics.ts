@@ -1,4 +1,5 @@
 import type {
+  ChassisId,
   CosmeticItem,
   CosmeticLoadout,
   DriverId,
@@ -6,6 +7,26 @@ import type {
   PaintId,
   WheelId,
 } from '../types.ts';
+
+export const CHASSIS_LIST: CosmeticItem<ChassisId>[] = [
+  { id: 'classic', name: 'Classic Kart', slot: 'chassis', starter: true, swatch: '#2896F0' },
+  { id: 'race', name: 'Formula Pro', slot: 'chassis', starter: true, swatch: '#E64646' },
+  { id: 'oobi', name: 'Oobi Kart', slot: 'chassis', starter: true, swatch: '#F06A9E' },
+  { id: 'oodi', name: 'Oodi Buggy', slot: 'chassis', starter: true, swatch: '#E86A42' },
+  { id: 'ooli', name: 'Ooli Sprint', slot: 'chassis', starter: false, swatch: '#47BA45' },
+  { id: 'oopi', name: 'Oopi Racer', slot: 'chassis', starter: false, swatch: '#F0B821' },
+  { id: 'oozi', name: 'Oozi Turbo', slot: 'chassis', starter: false, swatch: '#8B62E8' },
+];
+
+export const CHASSIS_MODEL_KEY: Record<ChassisId, string> = {
+  classic: '',
+  race: 'race',
+  oobi: 'kart-oobi',
+  oodi: 'kart-oodi',
+  ooli: 'kart-ooli',
+  oopi: 'kart-oopi',
+  oozi: 'kart-oozi',
+};
 
 export const DRIVERS: CosmeticItem<DriverId>[] = [
   { id: 'shiba', name: 'Shiba Pup', slot: 'driver', starter: true, swatch: '#E29E48', accent: '#FFF1D4' },
@@ -53,15 +74,16 @@ export const PAINT_HEX: Record<PaintId, string> = {
 export const DEFAULT_LOADOUT: CosmeticLoadout = {
   driver: 'shiba',
   hat: 'helmet',
-  paint: 'cherry',
+  paint: 'cobalt',
   wheels: 'classic',
+  chassis: 'race',
 };
 
 export const PRIZE_COST = 100;
 export const DUPLICATE_COIN_REFUND = 50;
 
 export function getAllCosmeticItems(): CosmeticItem[] {
-  return [...DRIVERS, ...HATS, ...PAINTS, ...WHEELS];
+  return [...DRIVERS, ...HATS, ...PAINTS, ...WHEELS, ...CHASSIS_LIST];
 }
 
 export function getPaintHex(paint: PaintId): string {
@@ -73,10 +95,12 @@ export function randomBotCosmetics(seed: number): CosmeticLoadout {
   const hats = HATS.map((h) => h.id);
   const paints = PAINTS.map((p) => p.id);
   const wheels = WHEELS.map((w) => w.id);
+  const botChassis: ChassisId[] = ['race', 'oobi', 'oodi', 'classic', 'race', 'ooli', 'oopi'];
   return {
     driver: drivers[seed % drivers.length],
     hat: hats[(seed * 3 + 1) % hats.length],
     paint: paints[(seed * 5 + 2) % paints.length],
     wheels: wheels[(seed * 2 + 1) % wheels.length],
+    chassis: botChassis[seed % botChassis.length],
   };
 }

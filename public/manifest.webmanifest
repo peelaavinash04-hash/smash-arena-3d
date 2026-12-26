@@ -1,0 +1,31 @@
+{
+  "name": "Smash Arena 3D",
+  "short_name": "SmashArena",
+  "description": "Fast sunlit 3D multiplayer kart-battle arena with 4 modes, 4 arenas, and room-code multiplayer.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#4DA9F0",
+  "theme_color": "#4DA9F0",
+  "categories": ["games", "racing", "action"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

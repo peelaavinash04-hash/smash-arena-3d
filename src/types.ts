@@ -2,6 +2,7 @@ export type DriverId = 'shiba' | 'cat' | 'alien' | 'ninja' | 'bear' | 'toaster';
 export type HatId = 'none' | 'crown' | 'helmet' | 'viking' | 'propeller' | 'cone';
 export type PaintId = 'cherry' | 'cobalt' | 'lime' | 'sunshine' | 'bubblegum' | 'tangerine';
 export type WheelId = 'classic' | 'gold' | 'chunky' | 'turbo';
+export type ChassisId = 'classic' | 'race' | 'oobi' | 'oodi' | 'ooli' | 'oopi' | 'oozi';
 export type WeaponId = 'rockets' | 'mg' | 'nuke' | 'grenuke' | 'spiky' | 'star' | 'mines';
 export type ArenaId = 'sunny-fort' | 'speedway' | 'snowpark' | 'sky-arena';
 export type GameMode = 'ffa' | 'ctf' | 'hat' | 'gems';
@@ -13,12 +14,13 @@ export interface CosmeticLoadout {
   hat: HatId;
   paint: PaintId;
   wheels: WheelId;
+  chassis?: ChassisId;
 }
 
 export interface CosmeticItem<T extends string = string> {
   id: T;
   name: string;
-  slot: 'driver' | 'hat' | 'paint' | 'wheels';
+  slot: 'driver' | 'hat' | 'paint' | 'wheels' | 'chassis';
   starter: boolean;
   swatch?: string;
   accent?: string;
@@ -38,10 +40,13 @@ export interface PlayerProfile {
     hat: HatId[];
     paint: PaintId[];
     wheels: WheelId[];
+    chassis: ChassisId[];
   };
   equipped: CosmeticLoadout;
   muted: boolean;
   touchControls: 'auto' | 'on' | 'off';
+  mobileControlStyle: 'arrows' | 'joystick';
+  mobileAutoGas: boolean;
 }
 
 export interface WeaponDef {
@@ -191,6 +196,7 @@ export interface HudSnapshot {
   myAmmo: number;
   myWeaponTimeLeft: number;
   myWeaponMaxTime: number;
+  myChargeRatio: number;
   driftLevel: 0 | 1 | 2;
   onIce: boolean;
   respawnLeft: number;

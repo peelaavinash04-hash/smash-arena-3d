@@ -199,6 +199,36 @@ export function resolveArenaCollisions(
     }
   }
 
+  // Side-wall collision on ramps so karts cannot drive sideways through wooden side rails
+  for (const r of arena.ramps) {
+    const minX = r.x - r.w / 2;
+    const maxX = r.x + r.w / 2;
+    const minZ = r.z - r.d / 2;
+    const maxZ = r.z + r.d / 2;
+    const sr = sampleRamp(r, x, z);
+    if (sr && y < sr.y - 1.35) {
+      // Approaching from underneath or outside ramp side rail
+      if (r.dir === 'e' || r.dir === 'w') {
+        if (Math.abs(z - minZ) < Math.abs(maxZ - z)) {
+          z = minZ - radius;
+          if (vz > 0) vz = -vz * bounce;
+        } else {
+          z = maxZ + radius;
+          if (vz < 0) vz = -vz * bounce;
+        }
+      } else {
+        if (Math.abs(x - minX) < Math.abs(maxX - x)) {
+          x = minX - radius;
+          if (vx > 0) vx = -vx * bounce;
+        } else {
+          x = maxX + radius;
+          if (vx < 0) vx = -vx * bounce;
+        }
+      }
+      hitWall = true;
+    }
+  }
+
   return { x, z, vx, vz, hitWall };
 }
 

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ARENAS } from '../data/arenas.ts';
 import { getPaintHex, randomBotCosmetics } from '../data/cosmetics.ts';
 import { getCauseInfo } from '../data/weapons.ts';
@@ -18,15 +17,18 @@ import type {
   RoomStatePayload,
   SmashFeedEntry,
   TeamId,
+  WeaponId,
 } from '../types.ts';
+import { getAssetStats } from './AssetLoader.ts';
 import { AudioManager } from './AudioManager.ts';
 import { BotAI } from './BotAI.ts';
 import { CombatSystem } from './CombatSystem.ts';
 import { KartEntity, KART_CONSTANTS, type KartInput } from './KartEntity.ts';
 import { buildArenaWorld, buildShowcasePedestal, type ArenaBuildResult } from './MeshFactory.ts';
 import { ModeManager } from './ModeManager.ts';
-import { sampleGround } from './Physics.ts';
+import { pointHitsSolid, sampleGround } from './Physics.ts';
 import type { ProfileStore } from './ProfileStore.ts';
+import { buildOutdoorEnvironment } from './SkyAndEnv.ts';
 
 const MATCH_DURATION = 180;
 const BOT_NAMES = ['Biscuit', 'Waffles', 'Turbo', 'Mochi', 'Pebble', 'Ziggy', 'Bumper'];
@@ -47,6 +49,10 @@ declare global {
       isRecording: () => boolean;
     };
     __qaState?: () => Record<string, unknown>;
+    __qaGrantWeapon?: (w: WeaponId) => void;
+    __qaTriggerRingOut?: () => void;
+    __qaTriggerSmash?: () => void;
+    __qaAssetStats?: () => { loaded: number; failed: number; keys: string[] };
   }
 }
 
@@ -90,6 +96,10 @@ export class GameEngine {
 
   private heldKeys = new Set<string>();
   private touchInput: KartInput = { throttle: 0, steer: 0, drift: false, fire: false };
+  private chargeRatio = 0;
+  private wasCharging = false;
+  private prevFireHeld = false;
+  private camBank = 0;
 
   private rafId = 0;
   private lastTs = 0;
@@ -130,14 +140,9 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.environmentIntensity = 0.65;
-    this.camera = new THREE.PerspectiveCamera(57, window.innerWidth / window.innerHeight, 0.2, 520);
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    this.scene.environmentIntensity = 0.78;
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.2, 560);
+    this.scene.environment = buildOutdoorEnvironment(this.renderer);
 
     // High-contrast sunlit daylight lighting for crisp dark shadows!
     const hemi = new THREE.HemisphereLight(0xbbe6ff, 0x457d34, 0.48);
@@ -225,6 +230,22 @@ export class GameEngine {
         }),
     };
 
+    window.__qaGrantWeapon = (w: WeaponId) => {
+      this.myKart?.equipWeapon(w);
+    };
+    window.__qaTriggerRingOut = () => {
+      if (this.myKart && this.combat) {
+        this.combat.triggerRingOut(this.myKart, this.karts, this.elapsed);
+      }
+    };
+    window.__qaTriggerSmash = () => {
+      const target = this.karts.find((k) => k.isBot && k.alive);
+      if (target && this.myKart && this.combat) {
+        this.combat.applyDamage(target, this.myKart, 200, 'rockets', 0, 12, 0, this.elapsed);
+      }
+    };
+    window.__qaAssetStats = () => getAssetStats();
+
     window.__qaState = () => {
       const botSpeeds = this.karts
         .filter((k) => k.isBot && k.alive)
@@ -234,6 +255,7 @@ export class GameEngine {
         arena: this.arenaId,
         mode: this.gameMode,
         fps: Math.round(this.fpsSamples),
+        glbLoaded: getAssetStats().loaded,
         timeRemaining: Math.round(this.matchTimeRemaining),
         myAlive: this.myKart?.alive ?? false,
         myHp: this.myKart?.hp ?? 0,
@@ -244,6 +266,7 @@ export class GameEngine {
         myGrounded: this.myKart?.grounded ?? false,
         myOnIce: this.myKart?.onIce ?? false,
         myWeapon: this.myKart?.weapon ?? null,
+        myChargeRatio: Number(this.chargeRatio.toFixed(2)),
         myCarryingFlag: this.myKart?.carryingFlag ?? null,
         myHasCrown: this.myKart?.hasCrown ?? false,
         myGems: this.myKart?.gems ?? 0,
@@ -407,7 +430,7 @@ export class GameEngine {
     if (this.arenaVisual) {
       this.arenaVisual.group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
+          if (!obj.userData.sharedGeo) obj.geometry?.dispose();
           const m = obj.material;
           if (Array.isArray(m)) m.forEach((x) => x.dispose());
           else m.dispose();
@@ -430,6 +453,11 @@ export class GameEngine {
         ? 2.85
         : 0.08;
     this.showcaseGroup.position.set(0, centerH, 0);
+    // Snap camera immediately on arena load so frame 0 never clips under terrain!
+    if (this.screen === 'lobby' || this.screen === 'room-wait') {
+      this.camera.position.set(0, centerH + 3.4, 8.8);
+      this.camera.lookAt(0, centerH + 1.05, 0);
+    }
     this.updateShadowTarget(0, centerH, 0, 26);
   }
 
@@ -658,11 +686,15 @@ export class GameEngine {
 
     if (this.myKart) {
       this.camPos.set(
-        this.myKart.x - Math.sin(this.myKart.yaw) * 16.5,
-        this.myKart.y + 11.2,
-        this.myKart.z - Math.cos(this.myKart.yaw) * 16.5
+        this.myKart.x - Math.sin(this.myKart.yaw) * 10.6,
+        this.myKart.y + 6.2,
+        this.myKart.z - Math.cos(this.myKart.yaw) * 10.6
       );
-      this.camLook.set(this.myKart.x, this.myKart.y + 1.5, this.myKart.z);
+      this.camLook.set(
+        this.myKart.x + Math.sin(this.myKart.yaw) * 4.6,
+        this.myKart.y + 1.85,
+        this.myKart.z + Math.cos(this.myKart.yaw) * 4.6
+      );
     }
 
     this.setScreen('playing');
@@ -814,6 +846,7 @@ export class GameEngine {
       myAmmo: this.myKart.ammo,
       myWeaponTimeLeft: this.myKart.weaponTimeLeft,
       myWeaponMaxTime: this.myKart.weaponMaxTime,
+      myChargeRatio: this.chargeRatio,
       driftLevel: this.myKart.driftLevel,
       onIce: this.myKart.onIce,
       respawnLeft: this.myKart.alive ? 0 : Math.max(0, this.myKart.respawnTimer),
@@ -974,12 +1007,35 @@ export class GameEngine {
       if (this.exhaustTimer > 0.14 && Math.abs(k.speed) > 8 && k.grounded && this.combat && Math.random() < 0.4) {
         this.combat.emitExhaustPuff(k);
       }
-      if (input.fire && this.combat) this.combat.fireFromKart(k, true);
+
+      // Hold-to-charge catapult for player's Lob-Grenuke!
+      if (k.isMe && this.combat) {
+        if (k.weapon === 'grenuke' && k.carryingFlag === null) {
+          if (input.fire) {
+            this.wasCharging = true;
+            this.chargeRatio = Math.min(1, this.chargeRatio + dt * 0.95);
+          } else if (this.wasCharging) {
+            this.combat.fireFromKart(k, true, this.chargeRatio);
+            this.wasCharging = false;
+            this.chargeRatio = 0;
+          }
+          this.combat.updateChargeArc(k, this.wasCharging ? this.chargeRatio : 0);
+        } else {
+          this.wasCharging = false;
+          this.chargeRatio = 0;
+          this.combat.updateChargeArc(null, 0);
+          if (input.fire) this.combat.fireFromKart(k, true, 0);
+        }
+        this.prevFireHeld = input.fire;
+      } else if (input.fire && this.combat) {
+        this.combat.fireFromKart(k, true, 0.35);
+      }
 
       k.syncMesh(dt);
       k.rig.hpBarBg.quaternion.copy(this.camera.quaternion);
     }
     if (this.exhaustTimer > 0.14) this.exhaustTimer = 0;
+    void this.prevFireHeld;
 
     this.combat?.update(dt, this.elapsed, this.karts, canDecideHits);
     this.modeManager?.update(dt, this.elapsed, this.karts, canDecideHits);
@@ -992,9 +1048,9 @@ export class GameEngine {
         this.myKart.alive
       );
 
-      this.updateShadowTarget(this.myKart.x, this.myKart.y, this.myKart.z, 62);
+      this.updateShadowTarget(this.myKart.x, this.myKart.y, this.myKart.z, 58);
 
-      const targetFov = this.myKart.boostTimer > 0 ? 64 : 57 + Math.min(4, Math.abs(this.myKart.speed) * 0.1);
+      const targetFov = this.myKart.boostTimer > 0 ? 66 : 58 + Math.min(4.5, Math.abs(this.myKart.speed) * 0.12);
       const fovDiff = targetFov - this.camera.fov;
       if (Math.abs(fovDiff) > 0.05) {
         this.camera.fov += fovDiff * Math.min(1, dt * 6);
@@ -1009,32 +1065,44 @@ export class GameEngine {
         const focusX = killer ? killer.x : this.myKart.x;
         const focusY = killer ? killer.y + 1.5 : Math.max(0, this.myKart.y) + 1.5;
         const focusZ = killer ? killer.z : this.myKart.z;
-        let kcX = focusX + Math.sin(this.elapsed * 0.65) * 16;
-        let kcZ = focusZ + Math.cos(this.elapsed * 0.65) * 16;
+        let kcX = focusX + Math.sin(this.elapsed * 0.65) * 14;
+        let kcZ = focusZ + Math.cos(this.elapsed * 0.65) * 14;
         if (!this.arena.openVoid) {
           kcX = Math.max(-this.arena.halfW + 3, Math.min(this.arena.halfW - 3, kcX));
           kcZ = Math.max(-this.arena.halfD + 3, Math.min(this.arena.halfD - 3, kcZ));
         }
         const kcG = sampleGround(this.arena, kcX, kcZ, focusY + 12).y;
-        const desiredCam = new THREE.Vector3(kcX, Math.max(kcG + 4.5, focusY + 9.5), kcZ);
+        const desiredCam = new THREE.Vector3(kcX, Math.max(kcG + 4.2, focusY + 7.5), kcZ);
         this.camPos.lerp(desiredCam, Math.min(1, dt * 4.2));
         this.camLook.lerp(new THREE.Vector3(focusX, focusY, focusZ), Math.min(1, dt * 6));
       } else {
+        // Closer, punchy Smash Karts chase camera with wall/obstacle pullback!
         const fx = Math.sin(this.myKart.yaw);
         const fz = Math.cos(this.myKart.yaw);
-        let desiredX = this.myKart.x - fx * 16.5;
-        let desiredZ = this.myKart.z - fz * 16.5;
+        const camDist = this.myKart.boostTimer > 0 ? 12.2 : 10.6;
+        let desiredX = this.myKart.x - fx * camDist;
+        let desiredZ = this.myKart.z - fz * camDist;
         if (!this.arena.openVoid) {
-          desiredX = Math.max(-this.arena.halfW + 3, Math.min(this.arena.halfW - 3, desiredX));
-          desiredZ = Math.max(-this.arena.halfD + 3, Math.min(this.arena.halfD - 3, desiredZ));
+          desiredX = Math.max(-this.arena.halfW + 2.5, Math.min(this.arena.halfW - 2.5, desiredX));
+          desiredZ = Math.max(-this.arena.halfD + 2.5, Math.min(this.arena.halfD - 2.5, desiredZ));
         }
-        const gAtCam = sampleGround(this.arena, desiredX, desiredZ, this.myKart.y + 12).y;
-        const desiredY = Math.max(gAtCam + 4.5, this.myKart.y + 10.6);
+        // Pull camera slightly closer if an obstacle blocks the sightline behind kart
+        for (const frac of [0.55, 0.78]) {
+          const px = this.myKart.x - fx * camDist * frac;
+          const pz = this.myKart.z - fz * camDist * frac;
+          if (pointHitsSolid(this.arena, px, this.myKart.y + 3.2, pz, 0.8, true)) {
+            desiredX = this.myKart.x - fx * camDist * Math.max(0.42, frac - 0.14);
+            desiredZ = this.myKart.z - fz * camDist * Math.max(0.42, frac - 0.14);
+            break;
+          }
+        }
+        const gAtCam = sampleGround(this.arena, desiredX, desiredZ, this.myKart.y + 10).y;
+        const desiredY = Math.max(gAtCam + 3.2, this.myKart.y + 6.2);
 
-        this.camPos.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), Math.min(1, dt * 6.5));
+        this.camPos.lerp(new THREE.Vector3(desiredX, desiredY, desiredZ), Math.min(1, dt * 7.2));
         this.camLook.lerp(
-          new THREE.Vector3(this.myKart.x + fx * 4.0, this.myKart.y + 1.5, this.myKart.z + fz * 4.0),
-          Math.min(1, dt * 10)
+          new THREE.Vector3(this.myKart.x + fx * 4.6, this.myKart.y + 1.85, this.myKart.z + fz * 4.6),
+          Math.min(1, dt * 11)
         );
       }
 
@@ -1042,6 +1110,8 @@ export class GameEngine {
       const sy = (Math.random() - 0.5) * this.shakeAmount;
       this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);
       this.camera.lookAt(this.camLook);
+      this.camBank += (-this.myKart.steer * 0.032 * Math.min(1, Math.abs(this.myKart.speed) / 18) - this.camBank) * Math.min(1, dt * 8);
+      this.camera.rotation.z += this.camBank;
     }
 
     if (this.isMultiplayer && this.net.isConnected()) {

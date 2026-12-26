@@ -1,40 +1,28 @@
-# Smash Arena 3D — Complete Blueprint (v2 Overhaul + Phase 2 & Phase 3)
+# Smash Arena 3D — Complete Blueprint (v3 Overhaul: CC0 GLB Models, Volumetric VFX, PWA & Mobile Arrows)
 
-An original, joyful, sunlit 3D multiplayer kart-battle arena game inspired by *Smash Karts*' arcade philosophy — 100% original code, sculpted PBR low-poly/beveled 3D art, procedural Web Audio SFX, zero paid dependencies, built for desktop and mobile browsers, and deployed on free Cloudflare Workers + SQLite Durable Objects.
+An original, joyful, sunlit 3D multiplayer kart-battle arena game inspired by *Smash Karts*' arcade philosophy — 100% original code, CC0 Kenney 3D `.glb` models with external colormap atlases, volumetric GLSL fireball/smoke blasts, procedural Web Audio SFX, full PWA installability, mobile corner-arrow controls, zero paid dependencies, built for desktop and mobile browsers, and deployed on free Cloudflare Workers + SQLite Durable Objects (`https://smashkarts.avinashpeela.in`).
 
-> Built cleanly from public gameplay documentation and Three.js arcade patterns — never inspecting, decompiling, or reusing any proprietary APK binaries or assets.
+> Built cleanly from public gameplay documentation, Three.js arcade patterns, and CC0 1.0 Public Domain Kenney.nl assets — never inspecting, decompiling, or reusing any proprietary APK binaries or assets.
 
 ---
 
 ## Strict Art & Anti-Slop Guardrails
-- **Modern Stylized Daylight PBR:** `RoomEnvironment` + `PMREMGenerator` reflections balanced (`scene.environmentIntensity = 0.65`, terrain `envMapIntensity = 0.25`, kart/chrome/crown `envMapIntensity = 1.15`), crisp player-following texel-snapped `2048×2048` directional sun shadows (`PCFSoftShadowMap`, intensity `2.05`).
-- **Sculpted Curved Geometry (no cuboid karts):** Beveled `ExtrudeGeometry` aerodynamic chassis and curved sidepods, `LatheGeometry` rounded balloon tires/flared exhausts/rockets/nukes, `TubeGeometry` chrome rollbar/bumpers/viking horns, `TorusGeometry` stacked tire barriers, curved bucket seat, dashboard with rotating steering wheel and gloved hands.
+- **Modern Stylized Daylight PBR:** Outdoor sunlit `PMREMGenerator` sky/cloud/ground environment reflections (`scene.environmentIntensity = 0.78`), atmospheric Rayleigh sky dome shader with sun disc, crisp player-following texel-snapped `2048×2048` directional sun shadows (`PCFSoftShadowMap`, intensity `2.1`).
+- **CC0 3D GLB Models + Sculpted Fallback:** 15 verified `.glb` models in `public/models/` (`race.glb` Formula Pro default, `kart-oobi/oodi/ooli/oopi/oozi.glb`, `debris-tire/bumper/spoiler-a.glb`, `cone.glb`, `flag.glb`, `decoration-forest.glb`, `decoration-tents.glb`, `character.glb`, `cloud.glb`) plus 3 per-kit `Textures/colormap*.png` atlases mapped cleanly in `src/game/AssetLoader.ts` with `sharedGeo` disposal safety and clearcoat PBR upgrades. Procedural beveled `Classic Kart` fallback remains selectable in the Garage.
 - **Hard Bans (Zero Exceptions):** No eyebrow text/kickers above headings, no animated pulsing/blinking status dots, no dark-navy/cyan/purple neon or retro pixel/synthwave styling.
 
 ---
 
-## v2 Overhaul + Phase 2 Features
-1. **Crisp Dynamic Shadows & Balanced Pacing:** Texel-snapped player-following shadow frustum (`±64`), top speed `26`, boost `36`, AI bot throttle capped (`0.76–0.85`) with corner slowdown and aim-lock delay.
-2. **4 Spacious Handcrafted Arenas:**
-   - **Sunny Fort** (`168×168`): Central stone keep, 4 railed wooden ramps, brick cover bastions, leafy multi-puff hedges, corner castle towers.
-   - **Speedway Circuit** (`184×144`): Wide asphalt oval, red/white apex curbs, checkered gantry, central jump diamond, stacked `TorusGeometry` rubber tire chicanes, grandstands.
-   - **Snowpark** (`172×172`): Alpine village with A-frame cabins, snow-tipped pines, ski ramps, and a glossy central **frozen ice pond** with slippery low-grip ice drifts.
-   - **Sky Arena** (`164×164`): Floating sky islands above a sunlit cloud sea with 4 wide bridges and true open-air void edges triggering **Ring-Out** smashes!
-3. **4 Full Game Modes:**
-   - **Free-For-All** (`ffa`): Classic 3:00 smash deathmatch.
-   - **Capture the Flag** (`ctf`): Red vs. Blue teams, animated 3D team flags, friendly fire off, carrying flag locks weapons, first to 3 captures or highest at 3:00 wins.
-   - **Hat Holder** (`hat`): Claim the oversized metallic-gold Royal Crown at center to earn +1 pt/sec; smashing the holder pops it loose!
-   - **Gem Collector** (`gems`): Collect 12 sparkling crystal gems; getting smashed bursts half your gems onto the ground with bounce physics!
-4. **Death Experience, Kill-Cam & Skill Medals:**
-   - Break-apart tumbling kart wreck + 4 flying wheels + shockwave ring + smoke/confetti on every smash.
-   - 2.4s **Kill-Cam** panning toward your killer with weapon SVG icon & playful quip card.
-   - Weapon-specific kill feed verbs (`blasted`, `shredded`, `nuked`, `lobbed`, `spiked`, `bulldozed`, `mined`, `ringed out`) + bouncy skill medals (`FIRST SMASH!`, `SPIKY SHRED!`, `NUKE WIPE!`, `MINE TRAP!`, `RING OUT!`, `AIR SMASH!`, `REVENGE!`, `DOUBLE SMASH!`, `TRIPLE SMASH!`, `UNSTOPPABLE!`).
-5. **Animations & Smooth Collision Physics:**
-   - Ramp surface slope pitch & ground sampling (`sampleGround`), 2-substep collision resolution (zero wall tunneling), driver head lean/turn, steering wheel spin, exhaust puffs, landing dust rings, drift skid decals, speed-reactive FOV, and camera wall/ground clamping.
+## v3 Overhaul Features
+1. **Volumetric Blasts & Wreck Debris (`VolumetricVFX.ts`):** Custom GLSL displaced 3D fireball cores, soft Fresnel-feathered curling smoke clouds, dynamic blast flash `PointLight`, rocket/nuke/grenuke smoke trails, and flying GLB tire/bumper/spoiler debris on every smash.
+2. **Hold-to-Charge Catapult (`Lob-Grenuke`):** Progressive variable-power launch (`chargeRatio`), 3D parabolic dotted trajectory arc + pulsing red landing ring, and hollow outer conic-gradient charge gauge ring around the HUD weapon slot.
+3. **Progressive Speed Curve & Closer Chase Camera:** Smooth low-to-mid-to-high acceleration torque curve (`topSpeed: 25.5`, `boostSpeed: 35.5`), ramp side-rail collisions, corner camera banking, obstacle sightline pullback, and snug chase framing (`dist: 10.6, height: 6.2`).
+4. **Full PWA & Smash Karts Mobile Controls:** `manifest.webmanifest`, `sw.js` (`v4`, bypasses `/ws/` & `/api/`), `192`/`512`/SVG icons, `beforeinstallprompt` Install App button, and landscape mobile touch controls (`◄` / `►` corner steering arrows, `BRAKE`, `DRIFT`, `FIRE/HOLD`, `Auto Gas` toggle, switchable to `Stick` joystick) cleanly stacked without overlapping the timer bar.
+5. **4 Spacious Arenas & 4 Game Modes:** `Sunny Fort` (`168×168`), `Speedway Circuit` (`184×144`), `Snowpark` (`172×172`, glossy ice pond & cabins), and `Sky Arena` (`164×164`, floating islands & void Ring-Outs) playable across **Free-For-All**, **Capture the Flag**, **Hat Holder**, and **Gem Collector**, plus Garage `Kart` tab & Credits modal.
 
 ---
 
-## Phase 3 — Verification Video QA & Free Cloud Deployment
-- Automated multi-agent QA including **real `.webm` gameplay video recording** (`window.__qaRecorder` + `window.__qaState()` telemetry), direct frame-by-frame video review, multi-mode & 2-tab multiplayer checks, and code audit.
-- Clean project-scoped Git repository pushed to GitHub (`gh repo create`).
-- Live deployment to free **Cloudflare Workers Static Assets + SQLite Durable Objects (`MatchRoom`)**, verified live in browser across 2 tabs!
+## Verification & Free Cloud Deployment
+- Automated multi-case **Playwright + Chrome `.webm` video QA** (`scripts/qa-suite.mjs`) using native `MediaRecorder` VP8 across desktop Lobby/Garage (`Formula Pro` & `Oobi`), Sunny Fort driving/charge-catapult/volumetric blasts, Snowpark ice drift, Sky Arena ring-out kill-cam, mobile landscape `844×390` + PWA, all 4 modes, and 2-tab room-code multiplayer.
+- Clean project-scoped Git repository pushed to GitHub (`https://github.com/peelaavinash04-hash/smash-arena-3d`).
+- **Cloudflare Workers Static Assets + SQLite Durable Objects (`MatchRoom`)** configured for **`smashkarts.avinashpeela.in`** (`wrangler.jsonc`, verified `wrangler deploy --dry-run`; run `npx wrangler login; npx wrangler deploy` to publish live).

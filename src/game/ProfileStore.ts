@@ -1,4 +1,5 @@
 import {
+  CHASSIS_LIST,
   DEFAULT_LOADOUT,
   DRIVERS,
   DUPLICATE_COIN_REFUND,
@@ -30,10 +31,13 @@ function createDefaultProfile(): PlayerProfile {
       hat: HATS.filter((i) => i.starter).map((i) => i.id),
       paint: PAINTS.filter((i) => i.starter).map((i) => i.id),
       wheels: WHEELS.filter((i) => i.starter).map((i) => i.id),
+      chassis: CHASSIS_LIST.filter((i) => i.starter).map((i) => i.id),
     },
     equipped: { ...DEFAULT_LOADOUT },
     muted: false,
     touchControls: 'auto',
+    mobileControlStyle: 'arrows',
+    mobileAutoGas: true,
   };
 }
 
@@ -62,6 +66,7 @@ export class ProfileStore {
           hat: parsed.unlocked?.hat?.length ? parsed.unlocked.hat : base.unlocked.hat,
           paint: parsed.unlocked?.paint?.length ? parsed.unlocked.paint : base.unlocked.paint,
           wheels: parsed.unlocked?.wheels?.length ? parsed.unlocked.wheels : base.unlocked.wheels,
+          chassis: parsed.unlocked?.chassis?.length ? parsed.unlocked.chassis : base.unlocked.chassis,
         },
         equipped: {
           ...base.equipped,
@@ -99,7 +104,18 @@ export class ProfileStore {
     this.save();
   }
 
+  setMobileControlStyle(style: 'arrows' | 'joystick'): void {
+    this.profile.mobileControlStyle = style;
+    this.save();
+  }
+
+  setMobileAutoGas(on: boolean): void {
+    this.profile.mobileAutoGas = on;
+    this.save();
+  }
+
   equip<K extends keyof CosmeticLoadout>(slot: K, id: CosmeticLoadout[K]): boolean {
+    if (!id) return false;
     const list = this.profile.unlocked[slot] as string[];
     if (!list.includes(id)) return false;
     this.profile.equipped[slot] = id;
@@ -108,6 +124,7 @@ export class ProfileStore {
   }
 
   isUnlocked<K extends keyof CosmeticLoadout>(slot: K, id: CosmeticLoadout[K]): boolean {
+    if (!id) return false;
     return (this.profile.unlocked[slot] as string[]).includes(id);
   }
 
@@ -154,6 +171,7 @@ export class ProfileStore {
     for (const item of HATS) if (!this.profile.unlocked.hat.includes(item.id)) lockedPool.push(item);
     for (const item of PAINTS) if (!this.profile.unlocked.paint.includes(item.id)) lockedPool.push(item);
     for (const item of WHEELS) if (!this.profile.unlocked.wheels.includes(item.id)) lockedPool.push(item);
+    for (const item of CHASSIS_LIST) if (!this.profile.unlocked.chassis.includes(item.id)) lockedPool.push(item);
 
     if (lockedPool.length === 0) {
       this.profile.coins += DUPLICATE_COIN_REFUND;

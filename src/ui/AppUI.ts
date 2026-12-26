@@ -1,8 +1,9 @@
 import { ARENA_LIST, GAME_MODES } from '../data/arenas.ts';
-import { DRIVERS, getPaintHex, HATS, PAINTS, PRIZE_COST, WHEELS } from '../data/cosmetics.ts';
+import { CHASSIS_LIST, DRIVERS, getPaintHex, HATS, PAINTS, PRIZE_COST, WHEELS } from '../data/cosmetics.ts';
 import { WEAPONS } from '../data/weapons.ts';
 import type { GameEngine, MinimapFrame } from '../game/GameEngine.ts';
 import { xpForNextLevel, type ProfileStore } from '../game/ProfileStore.ts';
+import type { BeforeInstallPromptEvent } from '../main.ts';
 import { generateRoomCode } from '../net/NetClient.ts';
 import type {
   AppScreen,
@@ -61,7 +62,9 @@ export class AppUI {
   private showMpModal = false;
   private showGarage = false;
   private showPrize = false;
-  private garageSlot: keyof CosmeticLoadout = 'driver';
+  private showCredits = false;
+  private installPrompt: BeforeInstallPromptEvent | null = null;
+  private garageSlot: keyof CosmeticLoadout = 'chassis';
   private prizeMessage: string | null = null;
   private lastPrizeItem: CosmeticItem | null = null;
 
@@ -123,6 +126,11 @@ export class AppUI {
     this.render();
   }
 
+  setInstallPrompt(ev: BeforeInstallPromptEvent): void {
+    this.installPrompt = ev;
+    if (this.screen === 'lobby') this.render();
+  }
+
   private isTouchVisible(): boolean {
     const mode = this.profile.get().touchControls;
     if (mode === 'on') return true;
@@ -182,13 +190,18 @@ export class AppUI {
             <button id="btn-garage" class="btn btn-gold">Garage</button>
             <button id="btn-prize" class="btn btn-coral">Prize Machine</button>
           </div>
-          <div class="controls-note">WASD / Arrows Drive · Shift Drift · Space Fire</div>
+          <div class="lobby-footer-row">
+            <div class="controls-note">WASD / Arrows Drive · Shift Drift · Hold Space for Grenuke Arc</div>
+            ${this.installPrompt ? `<button id="install-pwa-btn" class="btn btn-sm btn-gold">Install App</button>` : ''}
+            <button id="credits-btn" class="btn btn-sm">Credits</button>
+          </div>
         </div>`
         }
       </div>
       ${this.showMpModal ? this.buildMpModalHtml() : ''}
       ${this.showGarage ? this.buildGarageHtml() : ''}
       ${this.showPrize ? this.buildPrizeHtml() : ''}
+      ${this.showCredits ? this.buildCreditsHtml() : ''}
     `;
 
     this.bindLobbyEvents();
@@ -219,6 +232,7 @@ export class AppUI {
   private buildGarageHtml(): string {
     const p = this.profile.get();
     const listMap: Record<keyof CosmeticLoadout, CosmeticItem[]> = {
+      chassis: CHASSIS_LIST,
       driver: DRIVERS,
       hat: HATS,
       paint: PAINTS,
@@ -226,7 +240,14 @@ export class AppUI {
     };
     const items = listMap[this.garageSlot];
     const unlockedSet = new Set<string>(p.unlocked[this.garageSlot]);
-    const equippedId = p.equipped[this.garageSlot];
+    const equippedId = p.equipped[this.garageSlot] ?? (this.garageSlot === 'chassis' ? 'race' : 'classic');
+    const tabs: Array<{ id: keyof CosmeticLoadout; label: string }> = [
+      { id: 'chassis', label: 'Kart' },
+      { id: 'driver', label: 'Driver' },
+      { id: 'hat', label: 'Hat' },
+      { id: 'paint', label: 'Paint' },
+      { id: 'wheels', label: 'Wheels' },
+    ];
 
     return `
       <div class="card garage-drawer">
@@ -235,10 +256,10 @@ export class AppUI {
           <button class="btn btn-sm" id="close-garage">Done</button>
         </div>
         <div class="tab-row">
-          ${(['driver', 'hat', 'paint', 'wheels'] as const)
+          ${tabs
             .map(
-              (slot) =>
-                `<button class="tab-btn ${this.garageSlot === slot ? 'active' : ''}" data-slot="${slot}">${slot[0].toUpperCase() + slot.slice(1)}</button>`
+              (t) =>
+                `<button class="tab-btn ${this.garageSlot === t.id ? 'active' : ''}" data-slot="${t.id}">${t.label}</button>`
             )
             .join('')}
         </div>
@@ -255,6 +276,25 @@ export class AppUI {
               `;
             })
             .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  private buildCreditsHtml(): string {
+    return `
+      <div class="modal-backdrop">
+        <div class="card modal-panel">
+          <div class="modal-header">
+            <h2 class="modal-title">Credits</h2>
+            <button class="btn btn-sm" id="close-credits">Close</button>
+          </div>
+          <div class="prize-result" style="text-align:left;line-height:1.6">
+            <strong>3D Kart &amp; Arena Models:</strong> Kenney.nl (Car Kit, Starter Kit Racing &amp; 3D Platformer — CC0 1.0 Public Domain)<br />
+            <strong>3D Rendering &amp; Physics:</strong> Three.js (MIT)<br />
+            <strong>Audio:</strong> Procedural Web Audio API synthesizer<br />
+            <strong>Multiplayer:</strong> WebSockets + Cloudflare Durable Objects
+          </div>
         </div>
       </div>
     `;
@@ -331,6 +371,21 @@ export class AppUI {
       this.lastPrizeItem = null;
       this.prizeMessage = null;
       this.showPrize = true;
+      this.render();
+    });
+
+    this.root.querySelector('#install-pwa-btn')?.addEventListener('click', async () => {
+      if (!this.installPrompt) return;
+      await this.installPrompt.prompt();
+      this.installPrompt = null;
+      this.render();
+    });
+    this.root.querySelector('#credits-btn')?.addEventListener('click', () => {
+      this.showCredits = true;
+      this.render();
+    });
+    this.root.querySelector('#close-credits')?.addEventListener('click', () => {
+      this.showCredits = false;
       this.render();
     });
 
@@ -472,13 +527,25 @@ export class AppUI {
 
   private renderHudShell(): void {
     const showTouch = this.isTouchVisible();
+    const ctrlStyle = this.profile.get().mobileControlStyle ?? 'arrows';
+    const autoGas = this.profile.get().mobileAutoGas ?? true;
     this.root.innerHTML = `
       <div class="hud-layer">
         <div class="hit-flash" id="hud-flash" style="opacity:0"></div>
         <div class="hud-top-left">
-          <button id="hud-exit" class="btn btn-sm">Menu</button>
-          <button id="hud-mute" class="btn btn-sm">${this.profile.get().muted ? 'Muted' : 'Audio'}</button>
-          <button id="hud-touch" class="btn btn-sm">${showTouch ? 'Touch On' : 'Touch Off'}</button>
+          <div class="hud-top-left-row">
+            <button id="hud-exit" class="btn btn-sm">Menu</button>
+            <button id="hud-mute" class="btn btn-sm">${this.profile.get().muted ? 'Muted' : 'Audio'}</button>
+            <button id="hud-touch" class="btn btn-sm">${showTouch ? 'Touch On' : 'Touch Off'}</button>
+          </div>
+          ${
+            showTouch
+              ? `<div class="hud-top-left-row hud-touch-opts">
+                   <button id="hud-ctrl-style" class="btn btn-sm">${ctrlStyle === 'arrows' ? 'Arrows' : 'Stick'}</button>
+                   <button id="hud-autogas" class="btn btn-sm">${autoGas ? 'Auto Gas' : 'Manual'}</button>
+                 </div>`
+              : ''
+          }
         </div>
         <div class="hud-top-center">
           <div class="hud-timer" id="hud-timer">3:00</div>
@@ -505,10 +572,19 @@ export class AppUI {
           showTouch
             ? `
           <div class="touch-layer">
-            <div class="touch-joystick" id="touch-joy"><div class="touch-knob" id="touch-knob"></div></div>
-            <div class="touch-actions">
-              <button class="touch-btn drift" id="touch-drift">DRIFT</button>
-              <button class="touch-btn" id="touch-fire">FIRE</button>
+            ${
+              ctrlStyle === 'arrows'
+                ? `<div class="touch-arrows" id="touch-arrows">
+                     <button class="touch-arrow-btn" id="touch-left" aria-label="Steer Left">&#9664;</button>
+                     <button class="touch-arrow-btn" id="touch-right" aria-label="Steer Right">&#9654;</button>
+                   </div>`
+                : `<div class="touch-joystick" id="touch-joy"><div class="touch-knob" id="touch-knob"></div></div>`
+            }
+            <div class="touch-right-pad">
+              <button class="touch-btn brake" id="touch-brake" aria-label="Brake or Reverse">BRAKE</button>
+              <button class="touch-btn drift" id="touch-drift" aria-label="Drift">DRIFT</button>
+              ${autoGas ? `<span></span>` : `<button class="touch-btn gas" id="touch-gas" aria-label="Accelerate">GAS</button>`}
+              <button class="touch-btn" id="touch-fire" aria-label="Fire or hold to charge">FIRE</button>
             </div>
           </div>`
             : ''
@@ -541,42 +617,108 @@ export class AppUI {
       this.profile.setTouchControls(this.isTouchVisible() ? 'off' : 'on');
       this.render();
     });
+    this.root.querySelector('#hud-ctrl-style')?.addEventListener('click', () => {
+      const next = this.profile.get().mobileControlStyle === 'arrows' ? 'joystick' : 'arrows';
+      this.profile.setMobileControlStyle(next);
+      this.render();
+    });
+    this.root.querySelector('#hud-autogas')?.addEventListener('click', () => {
+      this.profile.setMobileAutoGas(!this.profile.get().mobileAutoGas);
+      this.render();
+    });
 
     if (showTouch) this.bindTouchControls();
   }
 
   private bindTouchControls(): void {
-    const joy = this.root.querySelector<HTMLElement>('#touch-joy');
-    const knob = this.root.querySelector<HTMLElement>('#touch-knob');
-    let joyId: number | null = null;
-    if (joy && knob) {
-      const updateJoy = (cx0: number, cy0: number) => {
-        const rect = joy.getBoundingClientRect();
-        const dx = Math.max(-44, Math.min(44, cx0 - (rect.left + rect.width / 2)));
-        const dy = Math.max(-44, Math.min(44, cy0 - (rect.top + rect.height / 2)));
-        knob.style.transform = `translate(${dx}px, ${dy}px)`;
-        this.engine.setTouchInput({ steer: dx / 44, throttle: dy < -10 ? 1 : dy > 18 ? -1 : 0.7 });
+    const autoGas = this.profile.get().mobileAutoGas ?? true;
+    const ctrlStyle = this.profile.get().mobileControlStyle ?? 'arrows';
+    let braking = false;
+    let manualGas = false;
+    const syncThrottle = () => {
+      if (braking) this.engine.setTouchInput({ throttle: -1 });
+      else if (autoGas || manualGas) this.engine.setTouchInput({ throttle: 1 });
+      else this.engine.setTouchInput({ throttle: 0 });
+    };
+    syncThrottle();
+
+    if (ctrlStyle === 'arrows') {
+      const btnL = this.root.querySelector<HTMLElement>('#touch-left');
+      const btnR = this.root.querySelector<HTMLElement>('#touch-right');
+      let leftHeld = false;
+      let rightHeld = false;
+      const syncSteer = () => {
+        this.engine.setTouchInput({ steer: (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0) });
+        btnL?.classList.toggle('pressed', leftHeld);
+        btnR?.classList.toggle('pressed', rightHeld);
       };
-      joy.addEventListener('pointerdown', (e) => {
-        joyId = e.pointerId;
-        joy.setPointerCapture(e.pointerId);
-        updateJoy(e.clientX, e.clientY);
-      });
-      joy.addEventListener('pointermove', (e) => {
-        if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY);
-      });
-      const reset = () => {
-        joyId = null;
-        knob.style.transform = 'translate(0px, 0px)';
-        this.engine.setTouchInput({ steer: 0, throttle: 0 });
-      };
-      joy.addEventListener('pointerup', reset);
-      joy.addEventListener('pointercancel', reset);
+      btnL?.addEventListener('pointerdown', (e) => { e.preventDefault(); leftHeld = true; syncSteer(); });
+      btnL?.addEventListener('pointerup', () => { leftHeld = false; syncSteer(); });
+      btnL?.addEventListener('pointerleave', () => { leftHeld = false; syncSteer(); });
+      btnL?.addEventListener('pointercancel', () => { leftHeld = false; syncSteer(); });
+
+      btnR?.addEventListener('pointerdown', (e) => { e.preventDefault(); rightHeld = true; syncSteer(); });
+      btnR?.addEventListener('pointerup', () => { rightHeld = false; syncSteer(); });
+      btnR?.addEventListener('pointerleave', () => { rightHeld = false; syncSteer(); });
+      btnR?.addEventListener('pointercancel', () => { rightHeld = false; syncSteer(); });
+    } else {
+      const joy = this.root.querySelector<HTMLElement>('#touch-joy');
+      const knob = this.root.querySelector<HTMLElement>('#touch-knob');
+      let joyId: number | null = null;
+      if (joy && knob) {
+        const updateJoy = (cx0: number, cy0: number) => {
+          const rect = joy.getBoundingClientRect();
+          const dx = Math.max(-44, Math.min(44, cx0 - (rect.left + rect.width / 2)));
+          const dy = Math.max(-44, Math.min(44, cy0 - (rect.top + rect.height / 2)));
+          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+          this.engine.setTouchInput({ steer: dx / 44 });
+          if (!autoGas) {
+            this.engine.setTouchInput({ throttle: dy < -10 ? 1 : dy > 18 ? -1 : 0.7 });
+          }
+        };
+        joy.addEventListener('pointerdown', (e) => {
+          joyId = e.pointerId;
+          joy.setPointerCapture(e.pointerId);
+          updateJoy(e.clientX, e.clientY);
+        });
+        joy.addEventListener('pointermove', (e) => {
+          if (e.pointerId === joyId) updateJoy(e.clientX, e.clientY);
+        });
+        const reset = () => {
+          joyId = null;
+          knob.style.transform = 'translate(0px, 0px)';
+          this.engine.setTouchInput({ steer: 0 });
+          syncThrottle();
+        };
+        joy.addEventListener('pointerup', reset);
+        joy.addEventListener('pointercancel', reset);
+      }
     }
-    this.root.querySelector('#touch-drift')?.addEventListener('pointerdown', () => this.engine.setTouchInput({ drift: true }));
-    this.root.querySelector('#touch-drift')?.addEventListener('pointerup', () => this.engine.setTouchInput({ drift: false }));
-    this.root.querySelector('#touch-fire')?.addEventListener('pointerdown', () => this.engine.setTouchInput({ fire: true }));
-    this.root.querySelector('#touch-fire')?.addEventListener('pointerup', () => this.engine.setTouchInput({ fire: false }));
+
+    const brakeBtn = this.root.querySelector('#touch-brake');
+    brakeBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); braking = true; brakeBtn.classList.add('pressed'); syncThrottle(); });
+    const releaseBrake = () => { braking = false; brakeBtn?.classList.remove('pressed'); syncThrottle(); };
+    brakeBtn?.addEventListener('pointerup', releaseBrake);
+    brakeBtn?.addEventListener('pointercancel', releaseBrake);
+    brakeBtn?.addEventListener('pointerleave', releaseBrake);
+
+    const gasBtn = this.root.querySelector('#touch-gas');
+    gasBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); manualGas = true; gasBtn.classList.add('pressed'); syncThrottle(); });
+    const releaseGas = () => { manualGas = false; gasBtn?.classList.remove('pressed'); syncThrottle(); };
+    gasBtn?.addEventListener('pointerup', releaseGas);
+    gasBtn?.addEventListener('pointercancel', releaseGas);
+
+    const driftBtn = this.root.querySelector('#touch-drift');
+    driftBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); driftBtn.classList.add('pressed'); this.engine.setTouchInput({ drift: true }); });
+    const releaseDrift = () => { driftBtn?.classList.remove('pressed'); this.engine.setTouchInput({ drift: false }); };
+    driftBtn?.addEventListener('pointerup', releaseDrift);
+    driftBtn?.addEventListener('pointercancel', releaseDrift);
+
+    const fireBtn = this.root.querySelector('#touch-fire');
+    fireBtn?.addEventListener('pointerdown', (e) => { e.preventDefault(); fireBtn.classList.add('pressed'); this.engine.setTouchInput({ fire: true }); });
+    const releaseFire = () => { fireBtn?.classList.remove('pressed'); this.engine.setTouchInput({ fire: false }); };
+    fireBtn?.addEventListener('pointerup', releaseFire);
+    fireBtn?.addEventListener('pointercancel', releaseFire);
   }
 
   private updateHud(snap: HudSnapshot, minimap: MinimapFrame): void {
@@ -646,9 +788,14 @@ export class AppUI {
       r.weaponSlot.className = 'weapon-slot';
       const wDef = snap.myWeapon ? WEAPONS[snap.myWeapon] : null;
       const badge = wDef ? (wDef.duration > 0 ? `${snap.myWeaponTimeLeft.toFixed(0)}s` : `${snap.myAmmo}`) : '';
+      const pct = Math.round(snap.myChargeRatio * 360);
+      const ring = snap.myChargeRatio > 0.02
+        ? `<div class="weapon-charge-ring" style="background:conic-gradient(#f7be26 ${pct}deg, transparent 0deg)"></div>`
+        : '';
       r.weaponSlot.innerHTML = `
-        ${weaponIconSvg(snap.myWeapon, 38)}
-        ${wDef ? `<div class="weapon-label">${wDef.shortName}</div>` : ''}
+        ${ring}
+        ${weaponIconSvg(snap.myWeapon, 33)}
+        ${wDef ? `<div class="weapon-label">${snap.myWeapon === 'grenuke' && snap.myChargeRatio > 0.02 ? 'HOLD' : wDef.shortName}</div>` : ''}
         ${badge ? `<div class="weapon-ammo">${badge}</div>` : ''}
       `;
     }

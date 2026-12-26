@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { getPaintHex } from '../data/cosmetics.ts';
 import { getCauseInfo, rollRandomWeapon, WEAPONS } from '../data/weapons.ts';
 import type { ArenaDef, KillCause, SmashFeedEntry, Vec3, WeaponId } from '../types.ts';
+import { cloneModel } from './AssetLoader.ts';
 import type { AudioManager } from './AudioManager.ts';
 import { KART_CONSTANTS, type KartEntity } from './KartEntity.ts';
 import { buildLootBoxMesh, buildProjectileMesh } from './MeshFactory.ts';
 import { pointHitsSolid, sampleGround } from './Physics.ts';
+import { VolumetricVFX } from './VolumetricVFX.ts';
 
 interface LootBox {
   index: number;
@@ -57,6 +59,11 @@ export class CombatSystem {
   private projectiles: ActiveProjectile[] = [];
   private particles: Particle[] = [];
   private skidDecals: THREE.Mesh[] = [];
+  private volumetric: VolumetricVFX;
+  private chargeArcGroup: THREE.Group;
+  private chargeDots: THREE.Mesh[] = [];
+  private chargeRing: THREE.Mesh;
+  private trailTimer = 0;
   private projSeq = 1;
   private feedSeq = 1;
   private firstSmashClaimed = false;
@@ -97,9 +104,60 @@ export class CombatSystem {
     this.scene = scene;
     this.arena = arena;
     this.audio = audio;
+    this.volumetric = new VolumetricVFX(scene);
     this.skidGeo.rotateX(-Math.PI / 2);
     this.ringGeo.rotateX(Math.PI / 2);
+
+    // 3D Parabolic Catapult Trajectory Arc + Target Ring for Hold-to-Charge Lob-Grenuke
+    this.chargeArcGroup = new THREE.Group();
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xf7be26 });
+    const dotGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    for (let i = 0; i < 14; i++) {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      this.chargeArcGroup.add(m);
+      this.chargeDots.push(m);
+    }
+    this.chargeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2.1, 0.22, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xf04e4e })
+    );
+    this.chargeRing.rotation.x = Math.PI / 2;
+    this.chargeArcGroup.add(this.chargeRing);
+    this.chargeArcGroup.visible = false;
+    this.scene.add(this.chargeArcGroup);
+
     this.spawnLootBoxes();
+  }
+
+  updateChargeArc(kart: KartEntity | null, chargeRatio: number): void {
+    if (!kart || !kart.alive || kart.weapon !== 'grenuke' || chargeRatio <= 0.02) {
+      this.chargeArcGroup.visible = false;
+      return;
+    }
+    this.chargeArcGroup.visible = true;
+    const speed = 18 + chargeRatio * 24;
+    const vy0 = 11.5 + chargeRatio * 9.5;
+    const sx = kart.x + Math.sin(kart.yaw) * 2.6;
+    const sy = kart.y + 1.25;
+    const sz = kart.z + Math.cos(kart.yaw) * 2.6;
+    const vx = Math.sin(kart.yaw) * speed;
+    const vz = Math.cos(kart.yaw) * speed;
+    const g = 30;
+    const flightT = Math.max(0.4, (vy0 + Math.sqrt(Math.max(0, vy0 * vy0 + 2 * g * 0.8))) / g);
+
+    for (let i = 0; i < this.chargeDots.length; i++) {
+      const t = ((i + 1) / this.chargeDots.length) * flightT;
+      const px = sx + vx * t;
+      const py = sy + vy0 * t - 0.5 * g * t * t;
+      const pz = sz + vz * t;
+      this.chargeDots[i].position.set(px, Math.max(0.2, py), pz);
+      this.chargeDots[i].scale.setScalar(0.85 + 0.35 * (1 - i / this.chargeDots.length));
+    }
+    const lx = sx + vx * flightT;
+    const lz = sz + vz * flightT;
+    const ly = Math.max(0.14, sampleGround(this.arena, lx, lz, sy + 6).y + 0.14);
+    this.chargeRing.position.set(lx, ly, lz);
+    this.chargeRing.scale.setScalar(1.0 + Math.sin(performance.now() * 0.012) * 0.08);
   }
 
   private spawnLootBoxes(): void {
@@ -131,7 +189,8 @@ export class CombatSystem {
     z: number,
     yaw: number,
     overrideSpeed?: number,
-    fromNetwork = false
+    fromNetwork = false,
+    overrideVy?: number
   ): void {
     const def = WEAPONS[weapon];
     if (def.kind === 'buff' || def.kind === 'orbit') return;
@@ -149,7 +208,7 @@ export class CombatSystem {
       }
       mesh.rotation.y = yaw;
     } else if (def.kind === 'lob') {
-      vy = 16.5;
+      vy = overrideVy ?? 16.5;
     } else if (def.kind === 'mine') {
       vx = 0;
       vz = 0;
@@ -180,7 +239,7 @@ export class CombatSystem {
     }
   }
 
-  fireFromKart(kart: KartEntity, isAuthority: boolean): boolean {
+  fireFromKart(kart: KartEntity, isAuthority: boolean, chargeRatio = 0): boolean {
     if (!kart.alive || !kart.weapon || kart.carryingFlag !== null) return false;
     const w = kart.weapon;
     const def = WEAPONS[w];
@@ -196,7 +255,9 @@ export class CombatSystem {
     else if (w === 'mines') this.audio.playBoost();
     else this.audio.playRocket();
 
-    this.spawnProjectile(kart.id, w, sx, sy, sz, kart.yaw, def.speed, !isAuthority);
+    const spd = w === 'grenuke' ? 18 + Math.max(0, Math.min(1, chargeRatio)) * 24 : def.speed;
+    const vy0 = w === 'grenuke' ? 11.5 + Math.max(0, Math.min(1, chargeRatio)) * 9.5 : undefined;
+    this.spawnProjectile(kart.id, w, sx, sy, sz, kart.yaw, spd, !isAuthority, vy0);
     return true;
   }
 
@@ -288,24 +349,25 @@ export class CombatSystem {
   }
 
   emitExplosion(x: number, y: number, z: number, big: boolean): void {
-    this.spawnRing(x, y + 0.35, z, big ? 0xf7be26 : 0xfff1c4, big ? 0.6 : 0.42, 0.9, big ? 13.5 : 5.8);
-    const count = big ? 28 : 14;
-    const colors = big ? [0xf5c228, 0xf27124, 0xe84238, 0xfff5d6] : [0xf5a624, 0xe84b3c, 0xfff1c4, 0x5c6472];
+    this.volumetric.spawnExplosion(x, y, z, big);
+    this.spawnRing(x, y + 0.35, z, big ? 0xf7be26 : 0xfff1c4, big ? 0.65 : 0.42, 0.9, big ? 13.5 : 5.8);
+    const count = big ? 16 : 8;
+    const colors = [0xf5c228, 0xf27124, 0xe84238, 0xfff5d6];
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spd = (big ? 16 : 9) * (0.35 + Math.random() * 0.85);
+      const spd = (big ? 16 : 9) * (0.4 + Math.random() * 0.8);
       this.spawnParticle(
-        x + (Math.random() - 0.5) * 1.2,
+        x + (Math.random() - 0.5) * 1.0,
         y + 0.5 + Math.random() * 0.8,
-        z + (Math.random() - 0.5) * 1.2,
+        z + (Math.random() - 0.5) * 1.0,
         Math.cos(a) * spd,
         4 + Math.random() * (big ? 14 : 9),
         Math.sin(a) * spd,
         colors[i % colors.length],
-        big ? 0.85 : 0.48,
-        big ? 2.4 : 1.35,
-        0.1,
-        14
+        big ? 0.72 : 0.42,
+        big ? 0.55 : 0.36,
+        0.08,
+        18
       );
     }
     this.audio.playExplosion(big);
@@ -314,52 +376,77 @@ export class CombatSystem {
 
   emitKartWreck(victim: KartEntity): void {
     const paintHex = new THREE.Color(getPaintHex(victim.cosmetics.paint)).getHex();
-    // 4 spinning flying rubber wheels
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.4;
-      this.spawnMeshDebris(
-        this.wheelDebrisGeo,
-        0x222730,
-        victim.x,
-        victim.y + 0.8,
-        victim.z,
-        Math.cos(a) * (8 + Math.random() * 5),
-        10 + Math.random() * 6,
-        Math.sin(a) * (8 + Math.random() * 5),
-        1.15
-      );
-    }
-    // 3 tumbling painted kart hull chunks
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2;
+    // Real GLB debris pieces (tire, bumper, spoiler!) launched through the volumetric blast smoke!
+    const glbDebris: Array<[string, number]> = [
+      ['debris-tire', 1.4],
+      ['debris-tire', 1.4],
+      ['debris-bumper', 1.5],
+      ['debris-spoiler', 1.6],
+    ];
+    glbDebris.forEach(([key, sc], i) => {
+      const m = cloneModel(key);
+      const a = (i / glbDebris.length) * Math.PI * 2 + 0.35;
+      if (m) {
+        m.position.set(victim.x, victim.y + 0.9, victim.z);
+        m.scale.setScalar(sc);
+        this.scene.add(m);
+        // Track as temporary rotating debris group via smoke particle wrapper
+        this.particles.push({
+          mesh: m as unknown as THREE.Mesh,
+          vx: Math.cos(a) * (7 + Math.random() * 6),
+          vy: 11 + Math.random() * 6,
+          vz: Math.sin(a) * (7 + Math.random() * 6),
+          rvx: (Math.random() - 0.5) * 13,
+          rvy: (Math.random() - 0.5) * 13,
+          age: 0,
+          maxAge: 1.55,
+          startScale: sc,
+          endScale: sc * 0.25,
+          gravity: 26,
+        });
+      } else {
+        this.spawnMeshDebris(
+          this.wheelDebrisGeo,
+          0x222730,
+          victim.x,
+          victim.y + 0.8,
+          victim.z,
+          Math.cos(a) * (8 + Math.random() * 5),
+          10 + Math.random() * 6,
+          Math.sin(a) * (8 + Math.random() * 5),
+          1.15
+        );
+      }
+    });
+    for (let i = 0; i < 2; i++) {
+      const a = i * Math.PI;
       this.spawnMeshDebris(
         this.sparkGeo,
         paintHex,
         victim.x,
         victim.y + 1.1,
         victim.z,
-        Math.cos(a) * (6 + Math.random() * 6),
-        12 + Math.random() * 7,
-        Math.sin(a) * (6 + Math.random() * 6),
-        1.25,
-        2.2
+        Math.cos(a) * 8,
+        13,
+        Math.sin(a) * 8,
+        1.15,
+        2.0
       );
     }
-    // Confetti pop
     const colors = [0xe84848, 0x2b8ae8, 0xf5c228, 0x45ba4c, 0xeb5ca4];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
       this.spawnParticle(
         victim.x,
         victim.y + 1.2,
         victim.z,
-        Math.cos(a) * (7 + Math.random() * 8),
+        Math.cos(a) * (7 + Math.random() * 7),
         9 + Math.random() * 8,
-        Math.sin(a) * (7 + Math.random() * 8),
+        Math.sin(a) * (7 + Math.random() * 7),
         colors[i % colors.length],
         0.75,
-        1.1,
-        0.2,
+        0.65,
+        0.15,
         24
       );
     }
@@ -585,6 +672,10 @@ export class CombatSystem {
   }
 
   update(dt: number, time: number, karts: KartEntity[], canDecideHits: boolean): void {
+    this.volumetric.update(dt);
+    this.trailTimer += dt;
+    const emitTrail = this.trailTimer >= 0.045;
+    if (emitTrail) this.trailTimer = 0;
     const kartById = new Map<string, KartEntity>();
     for (const k of karts) kartById.set(k.id, k);
 
@@ -674,6 +765,9 @@ export class CombatSystem {
         }
 
         p.mesh.position.set(p.x, p.y, p.z);
+        if (emitTrail && (p.weapon === 'rockets' || p.weapon === 'nuke' || p.weapon === 'grenuke')) {
+          this.volumetric.spawnSmokeTrail(p.x, p.y, p.z, p.weapon === 'nuke');
+        }
         if (def.kind === 'lob') {
           p.mesh.rotation.x += dt * 7;
           p.mesh.rotation.z += dt * 4;
@@ -798,7 +892,18 @@ export class CombatSystem {
       pt.age += dt;
       if (pt.age >= pt.maxAge) {
         this.scene.remove(pt.mesh);
-        (pt.mesh.material as THREE.Material).dispose();
+        if (pt.mesh.material && !Array.isArray(pt.mesh.material)) {
+          (pt.mesh.material as THREE.Material).dispose();
+        } else {
+          pt.mesh.traverse((o) => {
+            if (o instanceof THREE.Mesh) {
+              o.geometry?.dispose();
+              const m = o.material;
+              if (Array.isArray(m)) m.forEach((x) => x.dispose());
+              else m.dispose();
+            }
+          });
+        }
         this.particles.splice(i, 1);
         continue;
       }
@@ -818,11 +923,15 @@ export class CombatSystem {
   }
 
   clear(): void {
+    this.volumetric.clear();
+    this.chargeArcGroup.visible = false;
     for (const b of this.boxes) this.scene.remove(b.mesh);
     for (const p of this.projectiles) this.scene.remove(p.mesh);
     for (const pt of this.particles) {
       this.scene.remove(pt.mesh);
-      (pt.mesh.material as THREE.Material).dispose();
+      if (pt.mesh.material && !Array.isArray(pt.mesh.material)) {
+        (pt.mesh.material as THREE.Material).dispose();
+      }
     }
     for (const s of this.skidDecals) {
       this.scene.remove(s);

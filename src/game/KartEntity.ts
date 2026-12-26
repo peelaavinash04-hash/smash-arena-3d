@@ -14,13 +14,13 @@ export interface KartInput {
 export const KART_CONSTANTS = {
   radius: 1.55,
   maxHp: 100,
-  topSpeed: 26,
-  starSpeedMult: 1.22,
-  boostSpeed: 36,
-  reverseSpeed: 14,
-  accel: 38,
+  topSpeed: 25.5,
+  starSpeedMult: 1.2,
+  boostSpeed: 35.5,
+  reverseSpeed: 13.5,
+  accel: 30,
   brakeDecel: 38,
-  friction: 20,
+  friction: 18,
   turnSpeed: 2.45,
   driftTurnMult: 1.36,
   gravity: 40,
@@ -304,7 +304,10 @@ export class KartEntity {
 
     const effectiveThrottle = this.isBot ? input.throttle * this.botThrottleCap : input.throttle;
     if (effectiveThrottle > 0.04) {
-      forwardVel += KART_CONSTANTS.accel * effectiveThrottle * (this.boostTimer > 0 ? 1.45 : 1) * dt;
+      // Progressive torque curve: gentle launch -> punchy mid-range -> smooth top-end climb
+      const u = Math.max(0, Math.min(1, forwardVel / Math.max(1, maxFwd)));
+      const torqueMult = u < 0.35 ? 0.65 + u * 0.95 : u < 0.8 ? 1.0 : 0.56;
+      forwardVel += KART_CONSTANTS.accel * torqueMult * effectiveThrottle * (this.boostTimer > 0 ? 1.45 : 1) * dt;
     } else if (effectiveThrottle < -0.04) {
       if (forwardVel > 1.5) forwardVel -= KART_CONSTANTS.brakeDecel * dt;
       else forwardVel += KART_CONSTANTS.accel * 0.68 * effectiveThrottle * dt;
@@ -464,10 +467,12 @@ export class KartEntity {
     this.rig.driverHead.rotation.y = -this.steer * 0.34;
     this.rig.driverHead.rotation.z = -this.steer * 0.14;
 
-    // Wheels
+    // Wheels (supports both imported Kenney GLB wheel nodes & procedural fallback!)
     for (const p of this.rig.frontPivots) p.rotation.y = -this.steer * 0.44;
+    for (const fw of this.rig.importedFrontWheels) fw.rotation.y = -this.steer * 0.42;
     this.wheelSpin += this.speed * dt * 1.4;
     for (const w of this.rig.wheels) w.rotation.x = this.wheelSpin;
+    for (const iw of this.rig.importedAllWheels) iw.rotation.x = this.wheelSpin;
 
     // Propeller hat
     if (this.rig.propeller) this.rig.propeller.rotation.y += dt * (4 + Math.abs(this.speed) * 0.45);

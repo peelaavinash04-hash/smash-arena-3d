@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { getPaintHex } from '../data/cosmetics.ts';
+import { CHASSIS_MODEL_KEY, getPaintHex } from '../data/cosmetics.ts';
 import type { ArenaDef, CosmeticLoadout, DriverId, HatId, TeamId, WeaponId, WheelId } from '../types.ts';
+import { buildImportedKartMesh, buildImportedProp } from './AssetLoader.ts';
+import { buildEnhancedSkyDome } from './SkyAndEnv.ts';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -345,6 +347,8 @@ export interface KartRig {
   steeringWheel: THREE.Mesh;
   frontPivots: THREE.Group[];
   wheels: THREE.Mesh[];
+  importedFrontWheels: THREE.Object3D[];
+  importedAllWheels: THREE.Object3D[];
   propeller: THREE.Group | null;
   starAura: THREE.Mesh;
   spikyGroup: THREE.Group;
@@ -881,191 +885,137 @@ export function buildKartRig(
   teamRing.visible = team !== null;
   root.add(teamRing);
 
-  // Sculpted beveled aerodynamic lower chassis floorpan
-  const floorGeo = new THREE.ExtrudeGeometry(roundRectShape(1.88, 2.72, 0.44), {
-    depth: 0.24,
-    bevelEnabled: true,
-    bevelThickness: 0.09,
-    bevelSize: 0.09,
-    bevelSegments: 3,
-  });
-  floorGeo.rotateX(Math.PI / 2);
-  floorGeo.center();
-  const floor = new THREE.Mesh(floorGeo, trimMat);
-  floor.position.set(0, 0.52, 0);
-  floor.castShadow = true;
-  floor.receiveShadow = true;
-  body.add(floor);
-
-  // Sculpted curved tapered body shell (ExtrudeGeometry with rounded bevels!)
-  const hullShape = new THREE.Shape();
-  hullShape.moveTo(-0.82, -1.05);
-  hullShape.quadraticCurveTo(-0.92, -0.35, -0.84, 0.45);
-  hullShape.quadraticCurveTo(-0.74, 1.15, -0.42, 1.38);
-  hullShape.quadraticCurveTo(0, 1.5, 0.42, 1.38);
-  hullShape.quadraticCurveTo(0.74, 1.15, 0.84, 0.45);
-  hullShape.quadraticCurveTo(0.92, -0.35, 0.82, -1.05);
-  hullShape.quadraticCurveTo(0, -1.24, -0.82, -1.05);
-  const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
-    depth: 0.36,
-    bevelEnabled: true,
-    bevelThickness: 0.14,
-    bevelSize: 0.12,
-    bevelSegments: 4,
-  });
-  hullGeo.rotateX(Math.PI / 2);
-  hullGeo.center();
-  const mainBody = new THREE.Mesh(hullGeo, paintMat);
-  mainBody.position.set(0, 0.82, 0.06);
-  mainBody.castShadow = true;
-  mainBody.receiveShadow = true;
-  body.add(mainBody);
-
-  // Rounded front cowl + racing stripe
-  const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 2.25, 6, 12), creamMat);
-  stripe.rotation.x = Math.PI / 2;
-  stripe.scale.set(1.0, 1.0, 0.28);
-  stripe.position.set(0, 1.12, 0.08);
-  body.add(stripe);
-
-  // Sculpted rounded capsule sidepods
-  for (const s of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.12, 6, 12), paintMat);
-    pod.rotation.x = Math.PI / 2;
-    pod.position.set(s * 0.94, 0.68, -0.02);
-    pod.castShadow = true;
-    body.add(pod);
-  }
-
-  // Tubular curved chrome front & rear bumpers
-  const frontCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.96, 0.56, 1.32),
-    new THREE.Vector3(-0.56, 0.58, 1.66),
-    new THREE.Vector3(0.56, 0.58, 1.66),
-    new THREE.Vector3(0.96, 0.56, 1.32),
-  ]);
-  const frontBar = new THREE.Mesh(new THREE.TubeGeometry(frontCurve, 18, 0.11, 10, false), chromeMat);
-  frontBar.castShadow = true;
-
-  const rearCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-1.0, 0.62, -1.28),
-    new THREE.Vector3(-0.62, 0.64, -1.56),
-    new THREE.Vector3(0.62, 0.64, -1.56),
-    new THREE.Vector3(1.0, 0.62, -1.28),
-  ]);
-  const rearBar = new THREE.Mesh(new THREE.TubeGeometry(rearCurve, 18, 0.12, 10, false), chromeMat);
-  rearBar.castShadow = true;
-  body.add(frontBar, rearBar);
-
-  // Round dome headlights with chrome bezel rings
-  const lensMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfff8d6,
-    roughness: 0.1,
-    clearcoat: 1.0,
-    emissive: 0xfff1a8,
-    emissiveIntensity: 0.2,
-  });
-  for (const s of [-1, 1]) {
-    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.04, 8, 16), chromeMat);
-    bezel.position.set(s * 0.54, 0.94, 1.36);
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), lensMat);
-    lens.scale.set(1, 1, 0.55);
-    lens.position.set(s * 0.54, 0.94, 1.38);
-    body.add(bezel, lens);
-  }
-
-  // Swept rounded rear spoiler wing + curved chrome rollbar
-  const wingGeo = new THREE.ExtrudeGeometry(roundRectShape(1.86, 0.42, 0.12), {
-    depth: 0.09,
-    bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.03,
-    bevelSegments: 3,
-  });
-  wingGeo.rotateX(Math.PI / 2);
-  wingGeo.center();
-  const wing = new THREE.Mesh(wingGeo, paintMat);
-  wing.position.set(0, 1.54, -1.16);
-  wing.rotation.x = 0.14;
-  wing.castShadow = true;
-  body.add(wing);
-
-  const rollCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.62, 1.02, -0.78),
-    new THREE.Vector3(-0.56, 1.72, -0.84),
-    new THREE.Vector3(0, 1.88, -0.88),
-    new THREE.Vector3(0.56, 1.72, -0.84),
-    new THREE.Vector3(0.62, 1.02, -0.78),
-  ]);
-  const rollbar = new THREE.Mesh(new THREE.TubeGeometry(rollCurve, 18, 0.075, 10, false), chromeMat);
-  rollbar.castShadow = true;
-  body.add(rollbar);
-
-  for (const s of [-1, 1]) {
-    const strut = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.42, 4, 8), trimMat);
-    strut.position.set(s * 0.58, 1.26, -1.14);
-    body.add(strut);
-
-    // Flared lathe exhaust pipe with dark hollow tip!
-    const exPts = [
-      new THREE.Vector2(0.09, -0.32),
-      new THREE.Vector2(0.11, 0.16),
-      new THREE.Vector2(0.17, 0.34),
-      new THREE.Vector2(0.13, 0.36),
-    ];
-    const exGeo = new THREE.LatheGeometry(exPts, 14);
-    const pipe = new THREE.Mesh(exGeo, chromeMat);
-    pipe.position.set(s * 0.42, 1.12, -1.36);
-    pipe.rotation.x = -Math.PI * 0.36;
-    pipe.castShadow = true;
-    const bore = new THREE.Mesh(
-      new THREE.CircleGeometry(0.125, 12),
-      new THREE.MeshBasicMaterial({ color: 0x161920 })
-    );
-    bore.rotation.x = -Math.PI / 2;
-    bore.position.y = 0.35;
-    pipe.add(bore);
-    body.add(pipe);
-  }
-
-  // Curved bucket seat + dashboard + rotating steering wheel
-  const seatGeo = new THREE.ExtrudeGeometry(roundRectShape(0.96, 0.62, 0.24), {
-    depth: 0.16,
-    bevelEnabled: true,
-    bevelThickness: 0.06,
-    bevelSize: 0.05,
-    bevelSegments: 3,
-  });
-  seatGeo.center();
-  const seat = new THREE.Mesh(seatGeo, new THREE.MeshStandardMaterial({ color: 0x2e3645, roughness: 0.72 }));
-  seat.position.set(0, 1.22, -0.58);
-  seat.rotation.x = -0.26;
-  body.add(seat);
-
-  const steeringWheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.052, 10, 18), trimMat);
+  // Sculpted / Imported CC0 GLB Kart Body!
+  const frontPivots: THREE.Group[] = [];
+  const wheels: THREE.Mesh[] = [];
+  let importedFrontWheels: THREE.Object3D[] = [];
+  let importedAllWheels: THREE.Object3D[] = [];
+  let steeringWheel = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.052, 10, 18), trimMat);
   steeringWheel.position.set(0, 1.28, 0.64);
   steeringWheel.rotation.x = -0.52;
-  body.add(steeringWheel);
 
-  // Driver torso + gloved hands gripping wheel
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.34, 8, 14), paintMat);
-  torso.position.set(0, 1.25, -0.14);
-  torso.castShadow = true;
-  body.add(torso);
-  for (const s of [-1, 1]) {
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), creamMat);
-    glove.position.set(s * 0.22, 1.32, 0.56);
-    body.add(glove);
-  }
-
-  // Articulated Driver Head (leans & turns into corners!)
   const driverHead = buildDriverHead(cosmetics.driver);
-  driverHead.position.set(0, 1.88, -0.1);
-  body.add(driverHead);
-
   const { group: hatGroup, propeller } = buildHat(cosmetics.hat);
   hatGroup.position.set(0, 0.45, 0);
   driverHead.add(hatGroup);
+
+  const chassisKey = CHASSIS_MODEL_KEY[cosmetics.chassis ?? 'classic'] ?? '';
+  const imported = chassisKey ? buildImportedKartMesh(chassisKey, getPaintHex(cosmetics.paint)) : null;
+
+  if (imported) {
+    imported.root.position.y = 0.04;
+    body.add(imported.root);
+    importedFrontWheels = imported.frontWheels;
+    importedAllWheels = imported.allWheels;
+
+    if (imported.hasBuiltInDriver) {
+      // Kenney kart-oo* already includes a built-in chunky driver head; don't double-stack heads!
+      driverHead.visible = false;
+    } else {
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.28, 8, 12), paintMat);
+      torso.position.set(0, imported.bodyTopY * 0.72 + 0.18, imported.seatOffsetZ);
+      torso.castShadow = true;
+      body.add(torso);
+      driverHead.scale.setScalar(0.88);
+      driverHead.position.set(0, imported.bodyTopY + 0.42, imported.seatOffsetZ);
+      body.add(driverHead);
+    }
+
+    steeringWheel.visible = false;
+    body.add(steeringWheel);
+  } else {
+    // Procedural curved beveled fallback (if offline / GLB missing)
+    const floorGeo = new THREE.ExtrudeGeometry(roundRectShape(1.88, 2.72, 0.44), {
+      depth: 0.24,
+      bevelEnabled: true,
+      bevelThickness: 0.09,
+      bevelSize: 0.09,
+      bevelSegments: 3,
+    });
+    floorGeo.rotateX(Math.PI / 2);
+    floorGeo.center();
+    const floor = new THREE.Mesh(floorGeo, trimMat);
+    floor.position.set(0, 0.52, 0);
+    floor.castShadow = true;
+    floor.receiveShadow = true;
+    body.add(floor);
+
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(-0.82, -1.05);
+    hullShape.quadraticCurveTo(-0.92, -0.35, -0.84, 0.45);
+    hullShape.quadraticCurveTo(-0.74, 1.15, -0.42, 1.38);
+    hullShape.quadraticCurveTo(0, 1.5, 0.42, 1.38);
+    hullShape.quadraticCurveTo(0.74, 1.15, 0.84, 0.45);
+    hullShape.quadraticCurveTo(0.92, -0.35, 0.82, -1.05);
+    hullShape.quadraticCurveTo(0, -1.24, -0.82, -1.05);
+    const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+      depth: 0.36,
+      bevelEnabled: true,
+      bevelThickness: 0.14,
+      bevelSize: 0.12,
+      bevelSegments: 4,
+    });
+    hullGeo.rotateX(Math.PI / 2);
+    hullGeo.center();
+    const mainBody = new THREE.Mesh(hullGeo, paintMat);
+    mainBody.position.set(0, 0.82, 0.06);
+    mainBody.castShadow = true;
+    mainBody.receiveShadow = true;
+    body.add(mainBody);
+
+    const stripe = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 2.25, 6, 12), creamMat);
+    stripe.rotation.x = Math.PI / 2;
+    stripe.scale.set(1.0, 1.0, 0.28);
+    stripe.position.set(0, 1.12, 0.08);
+    body.add(stripe);
+
+    for (const s of [-1, 1]) {
+      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.12, 6, 12), paintMat);
+      pod.rotation.x = Math.PI / 2;
+      pod.position.set(s * 0.94, 0.68, -0.02);
+      pod.castShadow = true;
+      body.add(pod);
+    }
+
+    const frontCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.96, 0.56, 1.32),
+      new THREE.Vector3(-0.56, 0.58, 1.66),
+      new THREE.Vector3(0.56, 0.58, 1.66),
+      new THREE.Vector3(0.96, 0.56, 1.32),
+    ]);
+    const frontBar = new THREE.Mesh(new THREE.TubeGeometry(frontCurve, 18, 0.11, 10, false), chromeMat);
+    frontBar.castShadow = true;
+    body.add(frontBar);
+
+    body.add(steeringWheel);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 0.34, 8, 14), paintMat);
+    torso.position.set(0, 1.25, -0.14);
+    torso.castShadow = true;
+    body.add(torso);
+    driverHead.position.set(0, 1.88, -0.1);
+    body.add(driverHead);
+
+    const wheelCoords: Array<{ x: number; y: number; z: number; front: boolean; r: number; w: number }> = [
+      { x: -1.16, y: 0.45, z: 0.94, front: true, r: 0.46, w: 0.42 },
+      { x: 1.16, y: 0.45, z: 0.94, front: true, r: 0.46, w: 0.42 },
+      { x: -1.22, y: 0.54, z: -0.9, front: false, r: 0.55, w: 0.56 },
+      { x: 1.22, y: 0.54, z: -0.9, front: false, r: 0.55, w: 0.56 },
+    ];
+    for (const wc of wheelCoords) {
+      const mesh = buildBalloonWheel(cosmetics.wheels, wc.r, wc.w);
+      if (wc.front) {
+        const pivot = new THREE.Group();
+        pivot.position.set(wc.x, wc.y, wc.z);
+        pivot.add(mesh);
+        body.add(pivot);
+        frontPivots.push(pivot);
+      } else {
+        mesh.position.set(wc.x, wc.y, wc.z);
+        body.add(mesh);
+      }
+      wheels.push(mesh);
+    }
+  }
 
   // Carried CTF Flag attachment (hidden unless carrying enemy flag!)
   const carriedFlagGroup = new THREE.Group();
@@ -1089,31 +1039,6 @@ export function buildKartRig(
   kingCrownGroup.scale.setScalar(0.85);
   kingCrownGroup.visible = false;
   body.add(kingCrownGroup);
-
-  // Balloon rubber wheels
-  const frontPivots: THREE.Group[] = [];
-  const wheels: THREE.Mesh[] = [];
-  const wheelCoords: Array<{ x: number; y: number; z: number; front: boolean; r: number; w: number }> = [
-    { x: -1.16, y: 0.45, z: 0.94, front: true, r: 0.46, w: 0.42 },
-    { x: 1.16, y: 0.45, z: 0.94, front: true, r: 0.46, w: 0.42 },
-    { x: -1.22, y: 0.54, z: -0.9, front: false, r: 0.55, w: 0.56 },
-    { x: 1.22, y: 0.54, z: -0.9, front: false, r: 0.55, w: 0.56 },
-  ];
-
-  for (const wc of wheelCoords) {
-    const mesh = buildBalloonWheel(cosmetics.wheels, wc.r, wc.w);
-    if (wc.front) {
-      const pivot = new THREE.Group();
-      pivot.position.set(wc.x, wc.y, wc.z);
-      pivot.add(mesh);
-      body.add(pivot);
-      frontPivots.push(pivot);
-    } else {
-      mesh.position.set(wc.x, wc.y, wc.z);
-      body.add(mesh);
-    }
-    wheels.push(mesh);
-  }
 
   // Translucent glossy shield bubble (used for Star power + soft spawn protection)
   const starAura = new THREE.Mesh(
@@ -1209,6 +1134,8 @@ export function buildKartRig(
     steeringWheel,
     frontPivots,
     wheels,
+    importedFrontWheels,
+    importedAllWheels,
     propeller,
     starAura,
     spikyGroup,
@@ -1227,34 +1154,7 @@ export function buildKartRig(
 }
 
 export function buildSkyDome(topHex: string, horizonHex: string): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      topColor: { value: new THREE.Color(topHex) },
-      horizonColor: { value: new THREE.Color(horizonHex) },
-    },
-    vertexShader: `
-      varying vec3 vWorldPos;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 topColor;
-      uniform vec3 horizonColor;
-      varying vec3 vWorldPos;
-      void main() {
-        float h = normalize(vWorldPos).y;
-        float t = clamp(pow(max(h, 0.0), 0.55), 0.0, 1.0);
-        vec3 col = mix(horizonColor, topColor, t);
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-  return new THREE.Mesh(new THREE.SphereGeometry(320, 24, 16), mat);
+  return buildEnhancedSkyDome(topHex, horizonHex);
 }
 
 function addCloudCluster(parent: THREE.Group, x: number, y: number, z: number, scale: number): void {
@@ -1388,6 +1288,27 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
         under.position.set(rect.x, -7.8, rect.z);
         group.add(under);
       }
+    }
+
+    // CC0 GLB flags & safety cones marking Sky Arena bridge entrances & outer islands
+    const placeSkyProp = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
+      const m = buildImportedProp(key, height);
+      if (!m) return;
+      m.position.set(x, y, z);
+      m.rotation.y = ry;
+      group.add(m);
+    };
+    for (const [fx, fz] of [
+      [-21, -21], [21, -21], [-21, 21], [21, 21],
+      [-58, -14], [58, -14], [-14, -58], [14, -58],
+    ]) {
+      placeSkyProp('flag', fx, 0, fz, 5.2, Math.atan2(-fx, -fz));
+    }
+    for (const [cx, cz] of [
+      [-24, -8], [-24, 8], [24, -8], [24, 8],
+      [-8, -24], [8, -24], [-8, 24], [8, 24],
+    ]) {
+      placeSkyProp('cone', cx, 0, cz, 1.5);
     }
   } else {
     // Distant meadow / snowfield floor
@@ -1833,7 +1754,15 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
     group.add(pad);
   }
 
-  // Outer Scenic Props
+  // Outer Scenic Props (CC0 Kenney GLB tents, cones, flags & forest clusters across every arena!)
+  const placeProp = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
+    const m = buildImportedProp(key, height);
+    if (!m) return;
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    group.add(m);
+  };
+
   if (arena.theme === 'fort') {
     const towerMat = new THREE.MeshStandardMaterial({
       map: tex.brickDiff,
@@ -1875,9 +1804,33 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
       group.add(flag);
       flags.push(flag);
     });
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      addTree(group, Math.cos(a) * (104 + (i % 3) * 14), Math.sin(a) * (104 + (i % 3) * 14), 1.35 + (i % 3) * 0.25, i % 2 === 0);
+    // Real GLB racing tents & courtyard props visible from the lobby and gameplay!
+    for (const [tx, tz, ry] of [
+      [-64, -76, 0.1],
+      [64, -76, -0.1],
+      [-76, 0, Math.PI / 2],
+      [76, 0, -Math.PI / 2],
+    ]) {
+      placeProp('tents', tx, 0, tz, 7.2, ry);
+    }
+    for (const [fx, fz] of [
+      [-15.5, -11.5], [15.5, -11.5], [-15.5, 11.5], [15.5, 11.5],
+    ]) {
+      placeProp('flag', fx, 4.8, fz, 4.4, Math.atan2(-fx, -fz));
+    }
+    for (const [cx, cz] of [
+      [-35, -10.5], [-35, 10.5], [35, -10.5], [35, 10.5],
+      [-10.5, -31], [10.5, -31], [-10.5, 31], [10.5, 31],
+    ]) {
+      placeProp('cone', cx, 0, cz, 1.55);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      placeProp('forest', Math.cos(a) * 114, 0, Math.sin(a) * 114, 14 + (i % 2) * 3, a);
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      addTree(group, Math.cos(a) * (102 + (i % 3) * 12), Math.sin(a) * (102 + (i % 3) * 12), 1.3 + (i % 3) * 0.22, i % 2 === 0);
     }
   } else if (arena.theme === 'speedway') {
     const standMat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.65, envMapIntensity: 0.2 });
@@ -1898,14 +1851,49 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
         }
       }
     }
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
       addTree(group, Math.cos(a) * 116, Math.sin(a) * 96, 1.3, i % 2 === 0);
     }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      placeProp('forest', Math.cos(a) * 124, 0, Math.sin(a) * 102, 13, a);
+    }
+    for (const [tx, tz, ry] of [
+      [-80, -80, 0.4],
+      [80, -80, -0.4],
+      [-80, 80, 2.7],
+      [80, 80, -2.7],
+    ]) {
+      placeProp('tents', tx, 0, tz, 8.2, ry);
+    }
+    for (const [cx, cz] of [
+      [-32, -32], [32, -32], [-32, 32], [32, 32],
+    ]) {
+      placeProp('cone', cx, 0.06, cz, 1.6);
+    }
+    for (const sz of [-36, -68]) {
+      placeProp('flag', 4.5, 0, sz, 5.4, Math.PI / 2);
+    }
   } else if (arena.theme === 'snowpark') {
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
       addTree(group, Math.cos(a) * (104 + (i % 3) * 12), Math.sin(a) * (104 + (i % 3) * 12), 1.4 + (i % 3) * 0.25, true, true);
+    }
+    for (const [tx, tz, ry] of [
+      [-74, -68, 0.2],
+      [74, -68, -0.2],
+    ]) {
+      placeProp('tents', tx, 0, tz, 7.6, ry);
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      placeProp('flag', Math.cos(a) * 28, 0, Math.sin(a) * 28, 4.6, a);
+    }
+    for (const [cx, cz] of [
+      [-26, 0], [26, 0], [0, -26], [0, 26],
+    ]) {
+      placeProp('cone', cx, 0, cz, 1.6);
     }
   }
 
