@@ -534,7 +534,7 @@ export class ModeManager {
     const disposeGroup = (g: THREE.Object3D) => {
       g.traverse((o) => {
         if (o instanceof THREE.Mesh) {
-          o.geometry?.dispose();
+          if (!o.userData.sharedGeo) o.geometry?.dispose();
           const m = o.material;
           if (Array.isArray(m)) m.forEach((x) => x.dispose());
           else m.dispose();

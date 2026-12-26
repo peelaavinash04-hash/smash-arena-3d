@@ -84,7 +84,8 @@ export class CombatSystem {
     z: number,
     yaw: number,
     speed: number,
-    seq: number
+    seq: number,
+    vy?: number
   ) => void;
   onHitBroadcast?: (
     victimId: string,
@@ -111,17 +112,22 @@ export class CombatSystem {
     // 3D Parabolic Catapult Trajectory Arc + Target Ring for Hold-to-Charge Lob-Grenuke
     this.chargeArcGroup = new THREE.Group();
     const dotMat = new THREE.MeshBasicMaterial({ color: 0xf7be26 });
-    const dotGeo = new THREE.SphereGeometry(0.28, 10, 8);
+    const dotGeo = new THREE.SphereGeometry(0.36, 10, 8);
     for (let i = 0; i < 14; i++) {
       const m = new THREE.Mesh(dotGeo, dotMat);
       this.chargeArcGroup.add(m);
       this.chargeDots.push(m);
     }
     this.chargeRing = new THREE.Mesh(
-      new THREE.TorusGeometry(2.1, 0.22, 8, 28),
+      new THREE.TorusGeometry(WEAPONS.grenuke.splashRadius * 0.65, 0.28, 10, 32),
       new THREE.MeshBasicMaterial({ color: 0xf04e4e })
     );
     this.chargeRing.rotation.x = Math.PI / 2;
+    const innerCross = new THREE.Mesh(
+      new THREE.RingGeometry(0.85, 1.35, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf7be26, side: THREE.DoubleSide })
+    );
+    this.chargeRing.add(innerCross);
     this.chargeArcGroup.add(this.chargeRing);
     this.chargeArcGroup.visible = false;
     this.scene.add(this.chargeArcGroup);
@@ -235,7 +241,7 @@ export class CombatSystem {
     });
 
     if (!fromNetwork) {
-      this.onFireBroadcast?.(ownerId, weapon, x, y, z, yaw, speed, seq);
+      this.onFireBroadcast?.(ownerId, weapon, x, y, z, yaw, speed, seq, def.kind === 'lob' ? vy : undefined);
     }
   }
 
@@ -243,6 +249,27 @@ export class CombatSystem {
     if (!kart.alive || !kart.weapon || kart.carryingFlag !== null) return false;
     const w = kart.weapon;
     const def = WEAPONS[w];
+
+    // Manual activation for Star Power & Spiky-Go-Round!
+    if (def.kind === 'buff' || def.kind === 'orbit') {
+      if (!kart.activateBuffWeapon()) return false;
+      this.audio.playBoost();
+      this.spawnRing(kart.x, kart.y + 0.3, kart.z, w === 'star' ? 0xf7be26 : 0xe84a3c, 0.55, 0.9, 6.2);
+      const burstCol = w === 'star' ? 0xf7be26 : 0xd0d8e4;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        this.spawnParticle(
+          kart.x, kart.y + 1.2, kart.z,
+          Math.cos(a) * 9, 4 + Math.random() * 5, Math.sin(a) * 9,
+          burstCol, 0.55, 0.45, 0.1, 12
+        );
+      }
+      if (isAuthority) {
+        this.onFireBroadcast?.(kart.id, w, kart.x, kart.y, kart.z, kart.yaw, 0, this.projSeq++);
+      }
+      return true;
+    }
+
     if (!kart.consumeShot()) return false;
 
     const fx = Math.sin(kart.yaw);
@@ -251,12 +278,18 @@ export class CombatSystem {
     const sz = w === 'mines' ? kart.z - fz * 2.5 : kart.z + fz * 2.6;
     const sy = w === 'mines' ? kart.y + 0.05 : kart.y + 1.25;
 
-    if (w === 'mg') this.audio.playMg();
-    else if (w === 'mines') this.audio.playBoost();
-    else this.audio.playRocket();
+    if (w === 'mg') {
+      kart.muzzleFlashTimer = 0.08;
+      this.audio.playMg();
+    } else if (w === 'mines') {
+      this.audio.playBoost();
+    } else {
+      this.audio.playRocket();
+    }
 
-    const spd = w === 'grenuke' ? 18 + Math.max(0, Math.min(1, chargeRatio)) * 24 : def.speed;
-    const vy0 = w === 'grenuke' ? 11.5 + Math.max(0, Math.min(1, chargeRatio)) * 9.5 : undefined;
+    const c = Math.max(0.08, Math.min(1, chargeRatio));
+    const spd = w === 'grenuke' ? 18 + c * 24 : def.speed;
+    const vy0 = w === 'grenuke' ? 11.5 + c * 9.5 : undefined;
     this.spawnProjectile(kart.id, w, sx, sy, sz, kart.yaw, spd, !isAuthority, vy0);
     return true;
   }
@@ -348,8 +381,8 @@ export class CombatSystem {
     this.skidDecals.push(m);
   }
 
-  emitExplosion(x: number, y: number, z: number, big: boolean): void {
-    this.volumetric.spawnExplosion(x, y, z, big);
+  emitExplosion(x: number, y: number, z: number, big: boolean, nuke = false): void {
+    this.volumetric.spawnExplosion(x, y, z, big, nuke);
     this.spawnRing(x, y + 0.35, z, big ? 0xf7be26 : 0xfff1c4, big ? 0.65 : 0.42, 0.9, big ? 13.5 : 5.8);
     const count = big ? 16 : 8;
     const colors = [0xf5c228, 0xf27124, 0xe84238, 0xfff5d6];
@@ -736,6 +769,40 @@ export class CombatSystem {
           }
         }
       } else {
+        // Subtle arcade forward-cone homing for Rockets!
+        if (p.weapon === 'rockets') {
+          const owner = kartById.get(p.ownerId);
+          const curYaw = Math.atan2(p.vx, p.vz);
+          const curSpd = Math.hypot(p.vx, p.vz);
+          let bestAngle = 0;
+          let bestDist = 46;
+          let found = false;
+          for (const k of karts) {
+            if (!k.alive || k.id === p.ownerId) continue;
+            if (owner?.team && k.team === owner.team) continue;
+            const dx = k.x - p.x;
+            const dz = k.z - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 2.2 || d > bestDist) continue;
+            let da = Math.atan2(dx, dz) - curYaw;
+            while (da > Math.PI) da -= Math.PI * 2;
+            while (da < -Math.PI) da += Math.PI * 2;
+            if (Math.cos(da) > 0.82) {
+              bestDist = d;
+              bestAngle = da;
+              found = true;
+            }
+          }
+          if (found) {
+            const maxTurn = 2.1 * dt;
+            const turn = Math.max(-maxTurn, Math.min(maxTurn, bestAngle));
+            const nextYaw = curYaw + turn;
+            p.vx = Math.sin(nextYaw) * curSpd;
+            p.vz = Math.cos(nextYaw) * curSpd;
+            p.mesh.rotation.y = nextYaw;
+          }
+        }
+
         if (def.kind === 'lob') p.vy -= 30 * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -788,7 +855,7 @@ export class CombatSystem {
       }
 
       if (explode) {
-        this.emitExplosion(p.x, p.y, p.z, p.weapon === 'nuke');
+        this.emitExplosion(p.x, p.y, p.z, p.weapon === 'nuke', p.weapon === 'nuke');
         if (canDecideHits) {
           const attacker = kartById.get(p.ownerId) ?? null;
           for (const k of karts) {
@@ -818,7 +885,7 @@ export class CombatSystem {
       if (remove) {
         p.mesh.traverse((o) => {
           if (o instanceof THREE.Mesh) {
-            o.geometry?.dispose();
+            if (!o.userData.sharedGeo) o.geometry?.dispose();
             const m = o.material;
             if (Array.isArray(m)) m.forEach((x) => x.dispose());
             else m.dispose();
@@ -897,7 +964,7 @@ export class CombatSystem {
         } else {
           pt.mesh.traverse((o) => {
             if (o instanceof THREE.Mesh) {
-              o.geometry?.dispose();
+              if (!o.userData.sharedGeo) o.geometry?.dispose();
               const m = o.material;
               if (Array.isArray(m)) m.forEach((x) => x.dispose());
               else m.dispose();

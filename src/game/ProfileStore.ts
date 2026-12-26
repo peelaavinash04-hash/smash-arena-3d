@@ -58,6 +58,14 @@ export class ProfileStore {
       if (!raw) return createDefaultProfile();
       const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
       const base = createDefaultProfile();
+      const validChassis = new Set<string>(CHASSIS_LIST.map((c) => c.id));
+      const starterChassis = base.unlocked.chassis;
+      const mergedChassis = Array.from(
+        new Set([...(parsed.unlocked?.chassis ?? []).filter((c) => validChassis.has(c)), ...starterChassis])
+      );
+      const rawChassis = parsed.equipped?.chassis;
+      const equippedChassis =
+        rawChassis && validChassis.has(rawChassis) ? rawChassis : base.equipped.chassis;
       return {
         ...base,
         ...parsed,
@@ -66,11 +74,12 @@ export class ProfileStore {
           hat: parsed.unlocked?.hat?.length ? parsed.unlocked.hat : base.unlocked.hat,
           paint: parsed.unlocked?.paint?.length ? parsed.unlocked.paint : base.unlocked.paint,
           wheels: parsed.unlocked?.wheels?.length ? parsed.unlocked.wheels : base.unlocked.wheels,
-          chassis: parsed.unlocked?.chassis?.length ? parsed.unlocked.chassis : base.unlocked.chassis,
+          chassis: mergedChassis,
         },
         equipped: {
           ...base.equipped,
           ...parsed.equipped,
+          chassis: equippedChassis,
         },
       };
     } catch {

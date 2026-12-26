@@ -70,6 +70,8 @@ export class KartEntity {
   weaponMaxTime = 0;
   starLeft = 0;
   spikyLeft = 0;
+  weaponArmed = false;
+  muzzleFlashTimer = 0;
 
   carryingFlag: TeamId | null = null;
   hasCrown = false;
@@ -140,6 +142,8 @@ export class KartEntity {
     this.weaponCooldown = 0;
     this.weaponTimeLeft = 0;
     this.weaponMaxTime = 0;
+    this.weaponArmed = false;
+    this.muzzleFlashTimer = 0;
     this.starLeft = 0;
     this.spikyLeft = 0;
     this.driftDir = 0;
@@ -164,29 +168,54 @@ export class KartEntity {
     if (this.carryingFlag !== null) return; // CTF rule: carrying flag locks weapons!
     const def = WEAPONS[w];
     this.weapon = w;
-    this.ammo = def.ammo;
     this.weaponCooldown = 0.08;
-    if (w === 'star') {
+    if (w === 'star' || w === 'spiky') {
+      // Manual activation: player presses Space / Fire to trigger Star Power or Spiky-Go-Round!
+      this.ammo = 1;
+      this.weaponArmed = true;
+      this.starLeft = 0;
+      this.spikyLeft = 0;
+      this.weaponTimeLeft = 0;
+      this.weaponMaxTime = def.duration;
+    } else {
+      this.ammo = def.ammo;
+      this.weaponArmed = false;
+      this.weaponTimeLeft = 0;
+      this.weaponMaxTime = 0;
+    }
+    this.rig.setMountedWeapon?.(w, false);
+  }
+
+  activateBuffWeapon(): boolean {
+    if (!this.weaponArmed || !this.weapon || this.carryingFlag !== null) return false;
+    const def = WEAPONS[this.weapon];
+    if (this.weapon === 'star') {
       this.starLeft = def.duration;
       this.weaponTimeLeft = def.duration;
       this.weaponMaxTime = def.duration;
-    } else if (w === 'spiky') {
+    } else if (this.weapon === 'spiky') {
       this.spikyLeft = def.duration;
       this.weaponTimeLeft = def.duration;
       this.weaponMaxTime = def.duration;
     } else {
-      this.weaponTimeLeft = 0;
-      this.weaponMaxTime = 0;
+      return false;
     }
+    this.weaponArmed = false;
+    this.ammo = 0;
+    this.squash = 1.18;
+    this.rig.setMountedWeapon?.(this.weapon, true);
+    return true;
   }
 
   clearWeapon(): void {
     this.weapon = null;
     this.ammo = 0;
+    this.weaponArmed = false;
     this.starLeft = 0;
     this.spikyLeft = 0;
     this.weaponTimeLeft = 0;
     this.weaponMaxTime = 0;
+    this.rig.setMountedWeapon?.(null, false);
   }
 
   consumeShot(): boolean {
@@ -198,6 +227,7 @@ export class KartEntity {
     if (this.ammo <= 0) {
       this.weapon = null;
       this.ammo = 0;
+      this.rig.setMountedWeapon?.(null, false);
     }
     return true;
   }
@@ -506,6 +536,14 @@ export class KartEntity {
 
     this.rig.spikyGroup.visible = this.spikyLeft > 0;
     if (this.spikyLeft > 0) this.rig.spikyGroup.rotation.y += dt * 4.4;
+
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+    }
+    if (this.rig.muzzleFlash) {
+      this.rig.muzzleFlash.visible = this.muzzleFlashTimer > 0;
+    }
+    this.rig.setMountedWeapon?.(this.weapon, this.starLeft > 0 || this.spikyLeft > 0);
   }
 
   toSyncState(): KartSyncState {

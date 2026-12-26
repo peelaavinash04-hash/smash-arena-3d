@@ -125,12 +125,12 @@ export class VolumetricVFX {
     this.scene = scene;
   }
 
-  spawnExplosion(x: number, y: number, z: number, big: boolean): void {
+  spawnExplosion(x: number, y: number, z: number, big: boolean, nuke = false): void {
     // Displaced volumetric fireball core
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: Math.random() * 10 },
-        uDisp: { value: big ? 0.65 : 0.45 },
+        uDisp: { value: big ? 0.75 : 0.45 },
         uProgress: { value: 0 },
       },
       vertexShader: FIREBALL_VERT,
@@ -146,21 +146,21 @@ export class VolumetricVFX {
       mesh,
       mat,
       age: 0,
-      maxAge: big ? 1.15 : 0.62,
-      maxScale: big ? 7.8 : 3.2,
+      maxAge: big ? 1.35 : 0.62,
+      maxScale: nuke ? 9.5 : big ? 7.8 : 3.2,
     });
 
     // Brief warm explosion light flash illuminating nearby karts & walls
-    const light = new THREE.PointLight(0xffa438, big ? 28 : 14, big ? 36 : 18);
+    const light = new THREE.PointLight(0xffa438, big ? 32 : 14, big ? 42 : 18);
     light.position.set(x, y + 2.2, z);
     this.scene.add(light);
-    this.flashes.push({ light, age: 0, maxAge: big ? 0.55 : 0.3, peak: big ? 28 : 14 });
+    this.flashes.push({ light, age: 0, maxAge: big ? 0.6 : 0.3, peak: big ? 32 : 14 });
 
     // Billowing curling volumetric smoke cloud puffs
-    const puffs = big ? 14 : 7;
+    const puffs = big ? 16 : 7;
     for (let i = 0; i < puffs; i++) {
       const a = (i / puffs) * Math.PI * 2 + Math.random() * 0.4;
-      const spd = (big ? 8.5 : 4.2) * (0.4 + Math.random() * 0.7);
+      const spd = (big ? 8.8 : 4.2) * (0.4 + Math.random() * 0.7);
       this.spawnSmokePuff(
         x + Math.cos(a) * (big ? 1.6 : 0.6),
         y + 0.6 + Math.random() * 0.9,
@@ -168,12 +168,31 @@ export class VolumetricVFX {
         Math.cos(a) * spd,
         big ? 6.5 + Math.random() * 6 : 3.2 + Math.random() * 3.5,
         Math.sin(a) * spd,
-        big ? 1.8 : 0.95,
-        big ? 4.8 : 2.6,
-        big ? 2.2 : 1.25,
+        big ? 1.9 : 0.95,
+        big ? 5.2 : 2.6,
+        big ? 2.4 : 1.25,
         i % 3 === 0 ? 0x3b3532 : 0x5c5754,
         0xdde1e6
       );
+    }
+
+    // Towering rising mushroom column & cap for Mega Nuke blasts!
+    if (nuke) {
+      for (let i = 0; i < 6; i++) {
+        this.spawnSmokePuff(
+          x + (Math.random() - 0.5) * 1.4,
+          y + 1.4 + i * 1.3,
+          z + (Math.random() - 0.5) * 1.4,
+          (Math.random() - 0.5) * 1.5,
+          10 + i * 2.1,
+          (Math.random() - 0.5) * 1.5,
+          2.2,
+          i >= 4 ? 7.8 : 3.8,
+          2.8,
+          i >= 4 ? 0x453b35 : 0x6b5c52,
+          0xbfc6cf
+        );
+      }
     }
   }
 

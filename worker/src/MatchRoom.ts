@@ -3,7 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 interface MemberAttachment {
   id: string;
   name: string;
-  cosmetics: { driver: string; hat: string; paint: string; wheels: string };
+  cosmetics: { driver: string; hat: string; paint: string; wheels: string; chassis?: string };
   joinedAt: number;
 }
 
@@ -28,6 +28,7 @@ function sanitizeCosmetics(raw: unknown): MemberAttachment['cosmetics'] {
     hat: String(obj.hat || 'helmet').slice(0, 16),
     paint: String(obj.paint || 'cherry').slice(0, 16),
     wheels: String(obj.wheels || 'classic').slice(0, 16),
+    chassis: String(obj.chassis || 'turbo').slice(0, 16),
   };
 }
 

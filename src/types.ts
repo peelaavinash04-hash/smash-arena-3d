@@ -2,7 +2,7 @@ export type DriverId = 'shiba' | 'cat' | 'alien' | 'ninja' | 'bear' | 'toaster';
 export type HatId = 'none' | 'crown' | 'helmet' | 'viking' | 'propeller' | 'cone';
 export type PaintId = 'cherry' | 'cobalt' | 'lime' | 'sunshine' | 'bubblegum' | 'tangerine';
 export type WheelId = 'classic' | 'gold' | 'chunky' | 'turbo';
-export type ChassisId = 'classic' | 'race' | 'oobi' | 'oodi' | 'ooli' | 'oopi' | 'oozi';
+export type ChassisId = 'turbo' | 'arcade' | 'sportster' | 'coupe' | 'banana' | 'supercar' | 'classic';
 export type WeaponId = 'rockets' | 'mg' | 'nuke' | 'grenuke' | 'spiky' | 'star' | 'mines';
 export type ArenaId = 'sunny-fort' | 'speedway' | 'snowpark' | 'sky-arena';
 export type GameMode = 'ffa' | 'ctf' | 'hat' | 'gems';
@@ -193,6 +193,7 @@ export interface HudSnapshot {
   mySmashes: number;
   myDeaths: number;
   myWeapon: WeaponId | null;
+  myWeaponArmed: boolean;
   myAmmo: number;
   myWeaponTimeLeft: number;
   myWeaponMaxTime: number;
@@ -289,7 +290,7 @@ export type NetClientMessage =
   | { type: 'state'; state: KartSyncState }
   | { type: 'bots-state'; bots: KartSyncState[]; timeRemaining: number }
   | { type: 'mode-state'; payload: ModeSyncPayload }
-  | { type: 'fire'; ownerId: string; weapon: WeaponId; x: number; y: number; z: number; yaw: number; speed: number; seq: number }
+  | { type: 'fire'; ownerId: string; weapon: WeaponId; x: number; y: number; z: number; yaw: number; speed: number; seq: number; vy?: number }
   | { type: 'hit'; victimId: string; attackerId: string; damage: number; weapon: KillCause; kx: number; ky: number; kz: number }
   | { type: 'smash'; victimId: string; attackerId: string; weapon: KillCause }
   | { type: 'box-pickup'; boxIndex: number; pickerId: string }
@@ -304,7 +305,7 @@ export type NetServerMessage =
   | { type: 'state'; state: KartSyncState }
   | { type: 'bots-state'; bots: KartSyncState[]; timeRemaining: number }
   | { type: 'mode-state'; payload: ModeSyncPayload }
-  | { type: 'fire'; ownerId: string; weapon: WeaponId; x: number; y: number; z: number; yaw: number; speed: number; seq: number }
+  | { type: 'fire'; ownerId: string; weapon: WeaponId; x: number; y: number; z: number; yaw: number; speed: number; seq: number; vy?: number }
   | { type: 'hit'; victimId: string; attackerId: string; damage: number; weapon: KillCause; kx: number; ky: number; kz: number }
   | { type: 'smash'; victimId: string; attackerId: string; weapon: KillCause }
   | { type: 'box-pickup'; boxIndex: number; pickerId: string }

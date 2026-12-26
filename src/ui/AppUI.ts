@@ -240,7 +240,7 @@ export class AppUI {
     };
     const items = listMap[this.garageSlot];
     const unlockedSet = new Set<string>(p.unlocked[this.garageSlot]);
-    const equippedId = p.equipped[this.garageSlot] ?? (this.garageSlot === 'chassis' ? 'race' : 'classic');
+    const equippedId = p.equipped[this.garageSlot] ?? (this.garageSlot === 'chassis' ? 'turbo' : 'classic');
     const tabs: Array<{ id: keyof CosmeticLoadout; label: string }> = [
       { id: 'chassis', label: 'Kart' },
       { id: 'driver', label: 'Driver' },
@@ -289,11 +289,11 @@ export class AppUI {
             <h2 class="modal-title">Credits</h2>
             <button class="btn btn-sm" id="close-credits">Close</button>
           </div>
-          <div class="prize-result" style="text-align:left;line-height:1.6">
-            <strong>3D Kart &amp; Arena Models:</strong> Kenney.nl (Car Kit, Starter Kit Racing &amp; 3D Platformer — CC0 1.0 Public Domain)<br />
-            <strong>3D Rendering &amp; Physics:</strong> Three.js (MIT)<br />
-            <strong>Audio:</strong> Procedural Web Audio API synthesizer<br />
-            <strong>Multiplayer:</strong> WebSockets + Cloudflare Durable Objects
+          <div class="prize-result" style="text-align:left;line-height:1.58;font-size:0.84rem">
+            <strong>Karts &amp; Vehicles:</strong> Turbo Kart (Mario-Kart-3.js), Go Kart (Poly by Google, CC-BY 3.0), Sportster (Chris Tarello, CC-BY 3.0), Sports Car (Quaternius, CC0), Banana Car (Felipe Lujan-Bear, CC-BY 3.0), GT Supercar (Alexander Schick, CC-BY 3.0)<br />
+            <strong>Weapons &amp; Props:</strong> Missile (Jarlan Perez, CC-BY 3.0), Bomb/Crate/Explosives/Trees/Rock (Quaternius, CC0), Frag Grenade (Pichuliru, CC0), Spike Mine (Aaron Clifford, CC-BY 3.0), Minigun (Thardoc, CC-BY 3.0), Cannon/Crown/Cabin (Poly by Google, CC-BY 3.0), Castle (jeremy, CC-BY 3.0)<br />
+            <strong>Arena Kits:</strong> KayKit Dungeon Remastered (CC0), Kenney Car Kit Debris/Cones (CC0), Stadium Props (builtbyhand/mario-kart)<br />
+            <strong>Engine:</strong> Three.js (MIT), Draco Loader, Web Audio API &amp; Cloudflare Workers Durable Objects
           </div>
         </div>
       </div>
@@ -787,17 +787,34 @@ export class AppUI {
     } else {
       r.weaponSlot.className = 'weapon-slot';
       const wDef = snap.myWeapon ? WEAPONS[snap.myWeapon] : null;
-      const badge = wDef ? (wDef.duration > 0 ? `${snap.myWeaponTimeLeft.toFixed(0)}s` : `${snap.myAmmo}`) : '';
+      const badge = wDef
+        ? snap.myWeaponArmed
+          ? 'USE'
+          : wDef.duration > 0
+          ? `${snap.myWeaponTimeLeft.toFixed(0)}s`
+          : `${snap.myAmmo}`
+        : '';
       const pct = Math.round(snap.myChargeRatio * 360);
       const ring = snap.myChargeRatio > 0.02
         ? `<div class="weapon-charge-ring" style="background:conic-gradient(#f7be26 ${pct}deg, transparent 0deg)"></div>`
         : '';
+      const label = wDef
+        ? snap.myWeaponArmed
+          ? 'READY'
+          : snap.myWeapon === 'grenuke' && snap.myChargeRatio > 0.02
+          ? 'HOLD'
+          : wDef.shortName
+        : '';
       r.weaponSlot.innerHTML = `
         ${ring}
         ${weaponIconSvg(snap.myWeapon, 33)}
-        ${wDef ? `<div class="weapon-label">${snap.myWeapon === 'grenuke' && snap.myChargeRatio > 0.02 ? 'HOLD' : wDef.shortName}</div>` : ''}
+        ${label ? `<div class="weapon-label">${label}</div>` : ''}
         ${badge ? `<div class="weapon-ammo">${badge}</div>` : ''}
       `;
+      const fireBtn = this.root.querySelector('#touch-fire');
+      if (fireBtn) {
+        fireBtn.textContent = snap.myWeapon === 'grenuke' ? 'HOLD' : snap.myWeaponArmed ? 'USE' : 'FIRE';
+      }
     }
 
     r.board.innerHTML = snap.standings

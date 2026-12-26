@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CHASSIS_MODEL_KEY, getPaintHex } from '../data/cosmetics.ts';
 import type { ArenaDef, CosmeticLoadout, DriverId, HatId, TeamId, WeaponId, WheelId } from '../types.ts';
-import { buildImportedKartMesh, buildImportedProp } from './AssetLoader.ts';
+import { buildImportedKartMesh, buildNormalizedModel, buildNormalizedToBox } from './AssetLoader.ts';
 import { buildEnhancedSkyDome } from './SkyAndEnv.ts';
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -356,6 +356,8 @@ export interface KartRig {
   carriedFlagGroup: THREE.Group;
   carriedFlagCloth: THREE.Mesh;
   kingCrownGroup: THREE.Group;
+  mountedWeaponGroup: THREE.Group;
+  muzzleFlash: THREE.Mesh;
   nameSprite: THREE.Sprite;
   hpBarBg: THREE.Mesh;
   hpBarFill: THREE.Mesh;
@@ -363,6 +365,7 @@ export interface KartRig {
   setHpBar: (ratio: number) => void;
   setTeamRing: (team: TeamId | null) => void;
   setCarriedFlag: (team: TeamId | null) => void;
+  setMountedWeapon: (weapon: WeaponId | null, active: boolean) => void;
 }
 
 function makeNameSprite(text: string, isBot: boolean, isMe: boolean, team: TeamId | null): THREE.Sprite {
@@ -745,6 +748,12 @@ function buildHat(hat: HatId): { group: THREE.Group; propeller: THREE.Group | nu
 
 export function buildKingCrown(): THREE.Group {
   const crown = new THREE.Group();
+  const glb = buildNormalizedModel('prop-crown', 1.4, 1.85, 0, { metalness: 0.88, roughness: 0.18, envMapIntensity: 1.5 });
+  if (glb) {
+    glb.position.y = -0.35;
+    crown.add(glb);
+    return crown;
+  }
   const gold = new THREE.MeshStandardMaterial({
     color: 0xf7c226,
     metalness: 0.92,
@@ -899,25 +908,27 @@ export function buildKartRig(
   hatGroup.position.set(0, 0.45, 0);
   driverHead.add(hatGroup);
 
-  const chassisKey = CHASSIS_MODEL_KEY[cosmetics.chassis ?? 'classic'] ?? '';
+  const chassisKey = CHASSIS_MODEL_KEY[cosmetics.chassis ?? 'turbo'] ?? '';
   const imported = chassisKey ? buildImportedKartMesh(chassisKey, getPaintHex(cosmetics.paint)) : null;
+  let weaponMountY = 1.65;
 
   if (imported) {
     imported.root.position.y = 0.04;
     body.add(imported.root);
     importedFrontWheels = imported.frontWheels;
     importedAllWheels = imported.allWheels;
+    weaponMountY = imported.weaponMountY;
 
     if (imported.hasBuiltInDriver) {
-      // Kenney kart-oo* already includes a built-in chunky driver head; don't double-stack heads!
+      // Closed-roof vehicles (coupe, supercar): don't poke driver head through the roof!
       driverHead.visible = false;
     } else {
-      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.28, 8, 12), paintMat);
-      torso.position.set(0, imported.bodyTopY * 0.72 + 0.18, imported.seatOffsetZ);
+      const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.24, 8, 12), paintMat);
+      torso.position.set(0, imported.bodyTopY * 0.68 + 0.16, imported.seatOffsetZ);
       torso.castShadow = true;
       body.add(torso);
-      driverHead.scale.setScalar(0.88);
-      driverHead.position.set(0, imported.bodyTopY + 0.42, imported.seatOffsetZ);
+      driverHead.scale.setScalar(0.84);
+      driverHead.position.set(0, imported.bodyTopY + 0.34, imported.seatOffsetZ);
       body.add(driverHead);
     }
 
@@ -1087,6 +1098,113 @@ export function buildKartRig(
   spikyGroup.visible = false;
   root.add(spikyGroup);
 
+  // Real 3D mounted weapon rig on every kart (shows equipped launcher/power before firing!)
+  const mountedWeaponGroup = new THREE.Group();
+  mountedWeaponGroup.position.set(0, weaponMountY, 0);
+  body.add(mountedWeaponGroup);
+
+  const wpnSlots: Partial<Record<WeaponId, THREE.Group>> = {};
+  const addWpnSlot = (id: WeaponId, builder: () => THREE.Group) => {
+    const g = builder();
+    g.visible = false;
+    mountedWeaponGroup.add(g);
+    wpnSlots[id] = g;
+  };
+
+  addWpnSlot('rockets', () => {
+    const g = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const m = buildNormalizedModel('wpn-missile', 0.46, 1.35, 0);
+      if (m) {
+        m.position.set(s * 0.92, -0.45, 0.25);
+        g.add(m);
+      }
+    }
+    return g;
+  });
+  const muzzleFlash = new THREE.Mesh(
+    new THREE.ConeGeometry(0.28, 0.95, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffe46b, transparent: true, opacity: 0.92 })
+  );
+  muzzleFlash.rotation.x = Math.PI / 2;
+  muzzleFlash.position.set(0, 0.28, 1.65);
+  muzzleFlash.visible = false;
+  mountedWeaponGroup.add(muzzleFlash);
+
+  addWpnSlot('mg', () => {
+    const g = new THREE.Group();
+    const gun = buildNormalizedModel('wpn-minigun', 0.85, 1.65, 0);
+    if (gun) {
+      gun.position.set(0, -0.1, 0.45);
+      g.add(gun);
+    }
+    return g;
+  });
+  addWpnSlot('nuke', () => {
+    const g = new THREE.Group();
+    const bomb = buildNormalizedModel('wpn-bomb', 1.15, 1.45, 0);
+    if (bomb) {
+      bomb.position.set(0, 0.02, -0.15);
+      g.add(bomb);
+    }
+    return g;
+  });
+  addWpnSlot('grenuke', () => {
+    const g = new THREE.Group();
+    const cannon = buildNormalizedModel('wpn-cannon', 0.85, 1.45, -Math.PI / 2);
+    if (cannon) {
+      cannon.position.set(0, -0.05, 0.1);
+      g.add(cannon);
+    }
+    return g;
+  });
+  addWpnSlot('mines', () => {
+    const g = new THREE.Group();
+    const mine = buildNormalizedModel('wpn-mine', 0.65, 0.9, 0);
+    if (mine) {
+      mine.position.set(0, -0.55, -1.65);
+      g.add(mine);
+    }
+    return g;
+  });
+  addWpnSlot('star', () => {
+    const g = new THREE.Group();
+    const starMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshPhysicalMaterial({ color: 0xf7be26, metalness: 0.72, roughness: 0.18, clearcoat: 1 })
+    );
+    starMesh.position.set(0, 0.65, 0);
+    g.add(starMesh);
+    return g;
+  });
+  addWpnSlot('spiky', () => {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.55, 0.12, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xe6483e, metalness: 0.6, roughness: 0.25 })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 0.52, 0);
+    g.add(ring);
+    return g;
+  });
+
+  let currentMountId: WeaponId | null = null;
+  let currentMountActive = false;
+  const setMountedWeapon = (weapon: WeaponId | null, active: boolean) => {
+    if (weapon === currentMountId && active === currentMountActive) return;
+    currentMountId = weapon;
+    currentMountActive = active;
+    for (const [k, obj] of Object.entries(wpnSlots)) {
+      if (!obj) continue;
+      if (k === 'star' || k === 'spiky') {
+        obj.visible = weapon === k && !active;
+      } else {
+        obj.visible = weapon === k;
+      }
+    }
+  };
+
   const nameSprite = makeNameSprite(name, isBot, isMe, team);
   root.add(nameSprite);
 
@@ -1143,6 +1261,8 @@ export function buildKartRig(
     carriedFlagGroup,
     carriedFlagCloth,
     kingCrownGroup,
+    mountedWeaponGroup,
+    muzzleFlash,
     nameSprite,
     hpBarBg,
     hpBarFill,
@@ -1150,6 +1270,7 @@ export function buildKartRig(
     setHpBar,
     setTeamRing,
     setCarriedFlag,
+    setMountedWeapon,
   };
 }
 
@@ -1179,50 +1300,6 @@ function addCloudCluster(parent: THREE.Group, x: number, y: number, z: number, s
   c.position.set(x, y, z);
   c.scale.setScalar(scale);
   parent.add(c);
-}
-
-function addTree(parent: THREE.Group, x: number, z: number, scale = 1, pine = true, snow = false): void {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.45, 0.7, 3.4, 10),
-    new THREE.MeshStandardMaterial({ color: 0x7b4b2a, roughness: 0.92, envMapIntensity: 0.15 })
-  );
-  trunk.position.y = 1.7;
-  trunk.castShadow = true;
-  g.add(trunk);
-
-  const leafColor = snow ? 0x2f7d4c : pine ? 0x35963e : 0x4db844;
-  const leafMat = new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.84, envMapIntensity: 0.2 });
-  if (pine) {
-    for (let i = 0; i < 3; i++) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.8 - i * 0.56, 3.4, 10), leafMat);
-      cone.position.y = 3.8 + i * 1.95;
-      cone.castShadow = true;
-      g.add(cone);
-      if (snow) {
-        const cap = new THREE.Mesh(
-          new THREE.ConeGeometry(1.7 - i * 0.3, 1.4, 10),
-          new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.88, envMapIntensity: 0.2 })
-        );
-        cap.position.y = 4.9 + i * 1.95;
-        g.add(cap);
-      }
-    }
-  } else {
-    for (const [px, py, pz, r] of [
-      [0, 4.8, 0, 2.5],
-      [1.4, 4.2, 0.8, 1.7],
-      [-1.3, 4.3, -0.7, 1.8],
-    ]) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), leafMat);
-      puff.position.set(px, py, pz);
-      puff.castShadow = true;
-      g.add(puff);
-    }
-  }
-  g.position.set(x, 0, z);
-  g.scale.setScalar(scale);
-  parent.add(g);
 }
 
 export interface ArenaBuildResult {
@@ -1290,25 +1367,61 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
       }
     }
 
-    // CC0 GLB flags & safety cones marking Sky Arena bridge entrances & outer islands
-    const placeSkyProp = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
-      const m = buildImportedProp(key, height);
+    // Real 3D GLB banners (mounted on grounded iron poles!), pillars, crates & safety cones marking Sky Arena islands!
+    const addGroundedBannerSky = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
+      const m = buildNormalizedModel(key, height, undefined, ry);
       if (!m) return;
       m.position.set(x, y, z);
-      m.rotation.y = ry;
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.18, height * 0.92, 8),
+        new THREE.MeshStandardMaterial({ color: 0x3b4454, metalness: 0.65, roughness: 0.35 })
+      );
+      pole.position.set(x, y + height * 0.46, z);
+      pole.castShadow = true;
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.68, 0.82, 0.42, 10),
+        new THREE.MeshStandardMaterial({ color: 0x8e959e, roughness: 0.82 })
+      );
+      plinth.position.set(x, y + 0.21, z);
+      group.add(pole, plinth, m);
+    };
+    const placeSkyProp = (key: string, x: number, y: number, z: number, height: number, ry = 0, maxSpan?: number) => {
+      const m = buildNormalizedModel(key, height, maxSpan, ry);
+      if (!m) return;
+      m.position.set(x, y, z);
       group.add(m);
     };
     for (const [fx, fz] of [
       [-21, -21], [21, -21], [-21, 21], [21, 21],
-      [-58, -14], [58, -14], [-14, -58], [14, -58],
+      [-55, -16], [55, -16], [-16, -55], [16, -55],
     ]) {
-      placeSkyProp('flag', fx, 0, fz, 5.2, Math.atan2(-fx, -fz));
+      addGroundedBannerSky(Math.abs(fx) > 30 ? 'env-banner-blue' : 'env-banner-gold', fx, 0, fz, 6.2, Math.atan2(-fx, -fz));
+    }
+    for (const [px, pz] of [
+      [-16, -16], [16, -16], [-16, 16], [16, 16],
+    ]) {
+      placeSkyProp('env-pillar', px, 3.4, pz, 5.2);
+    }
+    for (const [tx, tz] of [
+      [-68, 16], [68, 16], [-16, 68], [16, 68],
+    ]) {
+      placeSkyProp('env-tree-lush', tx, 0, tz, 9.5);
     }
     for (const [cx, cz] of [
       [-24, -8], [-24, 8], [24, -8], [24, 8],
       [-8, -24], [8, -24], [-8, 24], [8, 24],
     ]) {
-      placeSkyProp('cone', cx, 0, cz, 1.5);
+      placeSkyProp('cone', cx, 0, cz, 1.55);
+    }
+    for (const [rx, rz] of [
+      [-58, 16], [58, -16], [16, -58], [-16, 58],
+    ]) {
+      placeSkyProp('env-crates', rx, 0, rz, 2.8);
+    }
+    for (const [rx, rz] of [
+      [-69, -14], [69, -14], [14, 69], [-14, -69],
+    ]) {
+      placeSkyProp('env-rock', rx, 0, rz, 2.5);
     }
   } else {
     // Distant meadow / snowfield floor
@@ -1556,7 +1669,14 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
     }
 
     if (b.kind === 'cabin') {
-      // Cozy alpine wooden cabin with pitched snowy roof!
+      // Real 3D alpine cabin GLB fitted to the cabin collision footprint!
+      const glbCabin = buildNormalizedToBox('env-cabin', b.w + 2.4, b.h * 1.45, b.d + 2.4, b.z < 0 ? 0 : Math.PI);
+      if (glbCabin) {
+        glbCabin.position.set(b.x, 0, b.z);
+        group.add(glbCabin);
+        continue;
+      }
+      // Cozy alpine wooden cabin fallback if GLB failed
       const logMat = new THREE.MeshStandardMaterial({
         map: tex.woodDiff,
         bumpMap: tex.woodBump,
@@ -1754,148 +1874,153 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
     group.add(pad);
   }
 
-  // Outer Scenic Props (CC0 Kenney GLB tents, cones, flags & forest clusters across every arena!)
-  const placeProp = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
-    const m = buildImportedProp(key, height);
+  // Outer Scenic Props — Real High-Detail 3D GLB Sets Across All 4 Arenas!
+  const placeProp = (key: string, x: number, y: number, z: number, height: number, ry = 0, maxSpan?: number) => {
+    const m = buildNormalizedModel(key, height, maxSpan, ry);
     if (!m) return;
     m.position.set(x, y, z);
-    m.rotation.y = ry;
     group.add(m);
+  };
+  const placeGroundedBanner = (key: string, x: number, y: number, z: number, height: number, ry = 0) => {
+    const m = buildNormalizedModel(key, height, undefined, ry);
+    if (!m) return;
+    m.position.set(x, y, z);
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.18, height * 0.92, 8),
+      new THREE.MeshStandardMaterial({ color: 0x3b4454, metalness: 0.65, roughness: 0.35 })
+    );
+    pole.position.set(x, y + height * 0.46, z);
+    pole.castShadow = true;
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.82, 0.42, 10),
+      new THREE.MeshStandardMaterial({ color: 0x8e959e, roughness: 0.82 })
+    );
+    plinth.position.set(x, y + 0.21, z);
+    group.add(pole, plinth, m);
   };
 
   if (arena.theme === 'fort') {
-    const towerMat = new THREE.MeshStandardMaterial({
-      map: tex.brickDiff,
-      bumpMap: tex.brickBump,
-      bumpScale: 0.2,
-      roughness: 0.84,
-      envMapIntensity: 0.2,
-    });
-    const roofColors = [0x2a8ae6, 0xe84c3d, 0xf2b824, 0x3eb858];
-    const corners: Array<[number, number]> = [
-      [-arena.halfW - 4, -arena.halfD - 4],
-      [arena.halfW + 4, -arena.halfD - 4],
-      [-arena.halfW - 4, arena.halfD + 4],
-      [arena.halfW + 4, arena.halfD + 4],
+    const corners: Array<[number, number, number]> = [
+      [-arena.halfW - 14, -arena.halfD - 14, Math.PI * 0.25],
+      [arena.halfW + 14, -arena.halfD - 14, -Math.PI * 0.25],
+      [-arena.halfW - 14, arena.halfD + 14, Math.PI * 0.75],
+      [arena.halfW + 14, arena.halfD + 14, -Math.PI * 0.75],
     ];
-    corners.forEach(([tx, tz], i) => {
-      const tower = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 7.4, 20, 18), towerMat);
-      tower.position.set(tx, 10, tz);
-      tower.castShadow = true;
-      group.add(tower);
-      const roof = new THREE.Mesh(
-        new THREE.ConeGeometry(8.5, 11.5, 18),
-        new THREE.MeshStandardMaterial({ color: roofColors[i], roughness: 0.56, envMapIntensity: 0.3 })
-      );
-      roof.position.set(tx, 25.5, tz);
-      roof.castShadow = true;
-      group.add(roof);
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 5, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf4ead4, roughness: 0.5 })
-      );
-      pole.position.set(tx, 33, tz);
-      group.add(pole);
-      const flag = new THREE.Mesh(
-        new THREE.BoxGeometry(3.8, 2.1, 0.14),
-        new THREE.MeshStandardMaterial({ color: roofColors[(i + 1) % 4], roughness: 0.72 })
-      );
-      flag.position.set(tx + 1.9, 34.4, tz);
-      group.add(flag);
-      flags.push(flag);
-    });
-    // Real GLB racing tents & courtyard props visible from the lobby and gameplay!
-    for (const [tx, tz, ry] of [
-      [-64, -76, 0.1],
-      [64, -76, -0.1],
-      [-76, 0, Math.PI / 2],
-      [76, 0, -Math.PI / 2],
-    ]) {
-      placeProp('tents', tx, 0, tz, 7.2, ry);
+    for (const [tx, tz, ry] of corners) {
+      const c = buildNormalizedModel('env-castle', 34, 42, ry);
+      if (c) {
+        c.position.set(tx, 0, tz);
+        group.add(c);
+      }
     }
-    for (const [fx, fz] of [
+    // Central fort keep pillars, grounded banners, stacked crates, barrels & golden treasure chest (clear of showcase center!)
+    for (const [px, pz] of [
       [-15.5, -11.5], [15.5, -11.5], [-15.5, 11.5], [15.5, 11.5],
     ]) {
-      placeProp('flag', fx, 4.8, fz, 4.4, Math.atan2(-fx, -fz));
+      placeProp('env-pillar', px, 4.8, pz, 5.4);
     }
+    for (const [bx, bz, key] of [
+      [-12, -13, 'env-banner-red'],
+      [12, -13, 'env-banner-blue'],
+      [-12, 13, 'env-banner-gold'],
+      [12, 13, 'env-banner-red'],
+      [-64, -76, 'env-banner-blue'],
+      [64, -76, 'env-banner-red'],
+      [-76, 0, 'env-banner-gold'],
+      [76, 0, 'env-banner-gold'],
+    ] as Array<[number, number, string]>) {
+      placeGroundedBanner(key, bx, Math.abs(bx) < 20 ? 4.8 : 0, bz, 6.2, Math.atan2(-bx, -bz));
+    }
+    for (const [kx, kz] of [
+      [-39, -12], [39, 12], [-14, -36], [14, 36],
+    ]) {
+      placeProp('env-crates', kx, 0, kz, 2.7);
+    }
+    for (const [rx, rz] of [
+      [39, -12], [-39, 12], [14, -36], [-14, 36],
+    ]) {
+      placeProp('env-barrel', rx, 0, rz, 2.4);
+    }
+    placeProp('env-chest', 11.5, 4.8, -11.5, 2.1, -0.5);
     for (const [cx, cz] of [
       [-35, -10.5], [-35, 10.5], [35, -10.5], [35, 10.5],
       [-10.5, -31], [10.5, -31], [-10.5, 31], [10.5, 31],
     ]) {
       placeProp('cone', cx, 0, cz, 1.55);
     }
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + 0.2;
-      placeProp('forest', Math.cos(a) * 114, 0, Math.sin(a) * 114, 14 + (i % 2) * 3, a);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const dist = 104 + (i % 3) * 14;
+      placeProp(i % 3 === 0 ? 'env-tree-autumn' : 'env-tree-lush', Math.cos(a) * dist, 0, Math.sin(a) * dist, 13 + (i % 3) * 3, a);
     }
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      addTree(group, Math.cos(a) * (102 + (i % 3) * 12), Math.sin(a) * (102 + (i % 3) * 12), 1.3 + (i % 3) * 0.22, i % 2 === 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.35;
+      placeProp('env-rock', Math.cos(a) * 102, 0, Math.sin(a) * 102, 3.8 + (i % 2) * 1.4, a);
     }
   } else if (arena.theme === 'speedway') {
-    const standMat = new THREE.MeshStandardMaterial({ color: 0xe6edf6, roughness: 0.65, envMapIntensity: 0.2 });
-    const seatColors = [0xe84848, 0x2b8ae8, 0xf2bc26, 0x45ba4c];
-    for (const sz of [-arena.halfD - 16, arena.halfD + 16]) {
-      for (const sx of [-36, 36]) {
-        const stand = new THREE.Mesh(new THREE.BoxGeometry(46, 11, 14), standMat);
-        stand.position.set(sx, 5.5, sz);
-        stand.castShadow = true;
-        group.add(stand);
-        for (let r = 0; r < 3; r++) {
-          const bench = new THREE.Mesh(
-            new THREE.BoxGeometry(44, 1.4, 2.5),
-            new THREE.MeshStandardMaterial({ color: seatColors[(r + (sx > 0 ? 1 : 0)) % 4], roughness: 0.65 })
-          );
-          bench.position.set(sx, 2.8 + r * 2.6, sz + (sz < 0 ? 6.5 - r * 0.9 : -6.5 + r * 0.9));
-          group.add(bench);
-        }
-      }
+    // Real Stadium Grandstands, Pit Garages, Overhead Light Gantry & Checkered Flags!
+    for (const sz of [-arena.halfD - 18, arena.halfD + 18]) {
+      const ry = sz < 0 ? 0 : Math.PI;
+      placeProp('env-grandstand', -36, 0, sz, 16, ry, 48);
+      placeProp('env-grandstand', 36, 0, sz, 16, ry, 48);
     }
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      addTree(group, Math.cos(a) * 116, Math.sin(a) * 96, 1.3, i % 2 === 0);
+    for (const sx of [-arena.halfW - 18, arena.halfW + 18]) {
+      placeProp('env-grandstand-round', sx, 0, 0, 18, sx < 0 ? Math.PI / 2 : -Math.PI / 2, 42);
     }
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      placeProp('forest', Math.cos(a) * 124, 0, Math.sin(a) * 102, 13, a);
+    // Overhead starting gantry spanning the finish straight with clear curb clearance
+    const gantry = buildNormalizedModel('env-gantry', 16, 44, Math.PI / 2);
+    if (gantry) {
+      gantry.position.set(0, 0, -52);
+      group.add(gantry);
     }
-    for (const [tx, tz, ry] of [
-      [-80, -80, 0.4],
-      [80, -80, -0.4],
-      [-80, 80, 2.7],
-      [80, 80, -2.7],
+    // Pit garages & banner towers along outer apron
+    placeProp('env-pits', -66, 0, -88, 10, 0, 26);
+    placeProp('env-pits', 66, 0, -88, 10, 0, 26);
+    placeProp('env-banner-tower', -26, 0, -82, 16, 0);
+    placeProp('env-banner-tower', 26, 0, -82, 16, 0);
+    for (const [fx, fz] of [
+      [-12, -36], [12, -36], [-12, -68], [12, -68],
     ]) {
-      placeProp('tents', tx, 0, tz, 8.2, ry);
+      placeProp('env-flag-checkers', fx, 0, fz, 7.2, Math.PI / 2);
+    }
+    for (const [lx, lz] of [
+      [-58, -70], [0, -70], [58, -70], [-58, 70], [0, 70], [58, 70],
+    ]) {
+      placeProp('env-lightpost', lx, 0, lz, 10.5, lz < 0 ? 0 : Math.PI);
     }
     for (const [cx, cz] of [
       [-32, -32], [32, -32], [-32, 32], [32, 32],
     ]) {
       placeProp('cone', cx, 0.06, cz, 1.6);
     }
-    for (const sz of [-36, -68]) {
-      placeProp('flag', 4.5, 0, sz, 5.4, Math.PI / 2);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      placeProp('env-tree-lush', Math.cos(a) * 124, 0, Math.sin(a) * 106, 13 + (i % 2) * 3, a);
     }
   } else if (arena.theme === 'snowpark') {
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      addTree(group, Math.cos(a) * (104 + (i % 3) * 12), Math.sin(a) * (104 + (i % 3) * 12), 1.4 + (i % 3) * 0.25, true, true);
-    }
-    for (const [tx, tz, ry] of [
-      [-74, -68, 0.2],
-      [74, -68, -0.2],
-    ]) {
-      placeProp('tents', tx, 0, tz, 7.6, ry);
+      const dist = 104 + (i % 3) * 13;
+      placeProp('env-pine-snow', Math.cos(a) * dist, 0, Math.sin(a) * dist, 15 + (i % 3) * 4, a);
     }
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      placeProp('flag', Math.cos(a) * 28, 0, Math.sin(a) * 28, 4.6, a);
+      placeGroundedBanner(i % 2 === 0 ? 'env-banner-blue' : 'env-banner-gold', Math.cos(a) * 28.5, 0, Math.sin(a) * 28.5, 5.8, a + Math.PI / 2);
+    }
+    for (const [rx, rz] of [
+      [-34, -22], [34, -22], [-34, 22], [34, 22],
+    ]) {
+      placeProp('env-rock', rx, 0, rz, 3.4, rx);
     }
     for (const [cx, cz] of [
       [-26, 0], [26, 0], [0, -26], [0, 26],
     ]) {
       placeProp('cone', cx, 0, cz, 1.6);
     }
+    placeProp('env-crates', -22, 0, -22, 2.5);
+    placeProp('env-barrel', 22, 0, 22, 2.2);
   }
+  void flags;
 
   // Sunlit puffy sky clouds overhead
   const clouds = new THREE.Group();
@@ -1912,6 +2037,21 @@ export function buildArenaWorld(arena: ArenaDef): ArenaBuildResult {
 export function buildLootBoxMesh(): THREE.Group {
   const g = new THREE.Group();
   const tex = getTextures();
+  const glb = buildNormalizedModel('prop-crate', 2.35, 2.35, 0);
+  if (glb) {
+    glb.position.y = -1.17;
+    g.add(glb);
+    // Bright arcade '?' face plates on all 4 sides so loot boxes pop unmistakably in daylight!
+    const badgeMat = new THREE.MeshBasicMaterial({ map: tex.boxDiff, transparent: true });
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), badgeMat);
+      plate.position.set(Math.sin(a) * 1.24, 0.05, Math.cos(a) * 1.24);
+      plate.rotation.y = a;
+      g.add(plate);
+    }
+    return g;
+  }
   const box = new THREE.Mesh(
     new THREE.BoxGeometry(2.2, 2.2, 2.2),
     new THREE.MeshPhysicalMaterial({
@@ -1931,97 +2071,78 @@ export function buildLootBoxMesh(): THREE.Group {
 export function buildProjectileMesh(weapon: WeaponId): THREE.Group {
   const g = new THREE.Group();
   if (weapon === 'rockets') {
-    const pts = [
-      new THREE.Vector2(0.01, -0.82),
-      new THREE.Vector2(0.28, -0.78),
-      new THREE.Vector2(0.32, 0.35),
-      new THREE.Vector2(0.18, 0.85),
-      new THREE.Vector2(0.01, 1.15),
-    ];
-    const rGeo = new THREE.LatheGeometry(pts, 14);
-    rGeo.rotateX(Math.PI / 2);
-    const body = new THREE.Mesh(
-      rGeo,
-      new THREE.MeshPhysicalMaterial({ color: 0xe8443c, roughness: 0.28, clearcoat: 0.75 })
-    );
-    const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(0.31, 0.06, 8, 14),
-      new THREE.MeshStandardMaterial({ color: 0xf6f8fc, roughness: 0.3 })
-    );
-    collar.position.z = 0.22;
-    g.add(body, collar);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const fin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.08, 0.42, 0.48),
-        new THREE.MeshStandardMaterial({ color: 0xf5c228, roughness: 0.35 })
+    const glb = buildNormalizedModel('wpn-missile', 0.72, 2.2, 0);
+    if (glb) {
+      glb.position.y = -0.36;
+      g.add(glb);
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.24, 0.85, 10),
+        new THREE.MeshBasicMaterial({ color: 0xffc83b })
       );
-      fin.rotation.z = a;
-      fin.position.set(Math.sin(a) * 0.38, Math.cos(a) * 0.38, -0.58);
-      g.add(fin);
+      flame.rotation.x = -Math.PI / 2;
+      flame.position.set(0, 0, -1.2);
+      g.add(flame);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.28, 1.2, 6, 12),
+        new THREE.MeshPhysicalMaterial({ color: 0xe8443c, roughness: 0.28, clearcoat: 0.75 })
+      );
+      body.rotation.x = Math.PI / 2;
+      g.add(body);
     }
   } else if (weapon === 'mg') {
     const slug = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.16, 0.36, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf5be26, metalness: 0.78, roughness: 0.2 })
+      new THREE.CapsuleGeometry(0.14, 0.72, 4, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffe46b })
     );
     slug.rotation.x = Math.PI / 2;
     g.add(slug);
   } else if (weapon === 'nuke') {
-    const pts = [
-      new THREE.Vector2(0.01, -1.55),
-      new THREE.Vector2(0.55, -1.45),
-      new THREE.Vector2(1.02, -0.55),
-      new THREE.Vector2(1.08, 0.45),
-      new THREE.Vector2(0.75, 1.25),
-      new THREE.Vector2(0.01, 1.65),
-    ];
-    const nGeo = new THREE.LatheGeometry(pts, 18);
-    nGeo.rotateX(Math.PI / 2);
-    const warhead = new THREE.Mesh(
-      nGeo,
-      new THREE.MeshPhysicalMaterial({ color: 0x3b4454, metalness: 0.68, roughness: 0.26, clearcoat: 0.6 })
-    );
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(1.05, 0.14, 10, 20),
-      new THREE.MeshStandardMaterial({ color: 0xf5be26, roughness: 0.3 })
-    );
-    g.add(warhead, band);
+    const glb = buildNormalizedModel('wpn-bomb', 2.4, 2.9, 0);
+    if (glb) {
+      glb.position.y = -1.2;
+      g.add(glb);
+    } else {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(1.1, 18, 14),
+        new THREE.MeshPhysicalMaterial({ color: 0x3b4454, metalness: 0.68, roughness: 0.26 })
+      );
+      g.add(ball);
+    }
   } else if (weapon === 'grenuke') {
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.68, 16, 14),
-      new THREE.MeshPhysicalMaterial({ color: 0x4eab45, roughness: 0.32, clearcoat: 0.6 })
-    );
-    const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.24, 0.32, 0.28, 12),
-      new THREE.MeshStandardMaterial({ color: 0x384252, metalness: 0.65, roughness: 0.28 })
-    );
-    cap.position.y = 0.64;
-    const band = new THREE.Mesh(
-      new THREE.TorusGeometry(0.68, 0.08, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0xf5c828, roughness: 0.38 })
-    );
-    g.add(ball, cap, band);
+    const glb = buildNormalizedModel('wpn-grenade', 1.35, 1.35, 0);
+    if (glb) {
+      glb.position.y = -0.68;
+      g.add(glb);
+    } else {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.68, 16, 14),
+        new THREE.MeshPhysicalMaterial({ color: 0x4eab45, roughness: 0.32, clearcoat: 0.6 })
+      );
+      g.add(ball);
+    }
   } else if (weapon === 'mines') {
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.95, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
-      new THREE.MeshStandardMaterial({ color: 0x363f4e, metalness: 0.66, roughness: 0.38 })
+    const glb = buildNormalizedModel('wpn-mine', 1.25, 1.85, 0);
+    if (glb) {
+      g.add(glb);
+    } else {
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.95, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        new THREE.MeshStandardMaterial({ color: 0x363f4e, metalness: 0.66, roughness: 0.38 })
+      );
+      g.add(dome);
+    }
+    // Crisp matte ground trigger ring so players clearly spot mine blast zones!
+    const triggerRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.65, 2.88, 28),
+      new THREE.MeshBasicMaterial({ color: 0xe8423e, transparent: true, opacity: 0.58, side: THREE.DoubleSide })
     );
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.96, 0.12, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.6 })
-    );
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.06;
-    const beacon = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 12, 10),
-      new THREE.MeshStandardMaterial({ color: 0xe8423e, roughness: 0.25, emissive: 0xd93830, emissiveIntensity: 0.3 })
-    );
-    beacon.position.y = 0.92;
-    g.add(dome, rim, beacon);
+    triggerRing.rotation.x = -Math.PI / 2;
+    triggerRing.position.y = 0.08;
+    g.add(triggerRing);
   }
   g.traverse((o) => {
-    if (o instanceof THREE.Mesh) o.castShadow = true;
+    if (o instanceof THREE.Mesh && !(o.material instanceof THREE.MeshBasicMaterial)) o.castShadow = true;
   });
   return g;
 }

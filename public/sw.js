@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smash-arena-3d-v4';
+const CACHE_NAME = 'smash-arena-3d-v5';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',

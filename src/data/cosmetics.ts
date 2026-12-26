@@ -9,23 +9,23 @@ import type {
 } from '../types.ts';
 
 export const CHASSIS_LIST: CosmeticItem<ChassisId>[] = [
-  { id: 'classic', name: 'Classic Kart', slot: 'chassis', starter: true, swatch: '#2896F0' },
-  { id: 'race', name: 'Formula Pro', slot: 'chassis', starter: true, swatch: '#E64646' },
-  { id: 'oobi', name: 'Oobi Kart', slot: 'chassis', starter: true, swatch: '#F06A9E' },
-  { id: 'oodi', name: 'Oodi Buggy', slot: 'chassis', starter: true, swatch: '#E86A42' },
-  { id: 'ooli', name: 'Ooli Sprint', slot: 'chassis', starter: false, swatch: '#47BA45' },
-  { id: 'oopi', name: 'Oopi Racer', slot: 'chassis', starter: false, swatch: '#F0B821' },
-  { id: 'oozi', name: 'Oozi Turbo', slot: 'chassis', starter: false, swatch: '#8B62E8' },
+  { id: 'turbo', name: 'Turbo Kart', slot: 'chassis', starter: true, swatch: '#DF3D3D' },
+  { id: 'arcade', name: 'Arcade Go-Kart', slot: 'chassis', starter: true, swatch: '#2896F0' },
+  { id: 'sportster', name: 'Sportster', slot: 'chassis', starter: true, swatch: '#E86A42' },
+  { id: 'coupe', name: 'Street Coupe', slot: 'chassis', starter: true, swatch: '#47BA45' },
+  { id: 'classic', name: 'Classic Kart', slot: 'chassis', starter: true, swatch: '#5B6B82' },
+  { id: 'banana', name: 'Banana Kart', slot: 'chassis', starter: false, swatch: '#F0B821' },
+  { id: 'supercar', name: 'GT Supercar', slot: 'chassis', starter: false, swatch: '#E63B3B' },
 ];
 
 export const CHASSIS_MODEL_KEY: Record<ChassisId, string> = {
+  turbo: 'kart-turbo',
+  arcade: 'kart-arcade',
+  sportster: 'kart-sportster',
+  coupe: 'kart-coupe',
+  banana: 'kart-banana',
+  supercar: 'kart-supercar',
   classic: '',
-  race: 'race',
-  oobi: 'kart-oobi',
-  oodi: 'kart-oodi',
-  ooli: 'kart-ooli',
-  oopi: 'kart-oopi',
-  oozi: 'kart-oozi',
 };
 
 export const DRIVERS: CosmeticItem<DriverId>[] = [
@@ -76,7 +76,7 @@ export const DEFAULT_LOADOUT: CosmeticLoadout = {
   hat: 'helmet',
   paint: 'cobalt',
   wheels: 'classic',
-  chassis: 'race',
+  chassis: 'turbo',
 };
 
 export const PRIZE_COST = 100;
@@ -95,7 +95,7 @@ export function randomBotCosmetics(seed: number): CosmeticLoadout {
   const hats = HATS.map((h) => h.id);
   const paints = PAINTS.map((p) => p.id);
   const wheels = WHEELS.map((w) => w.id);
-  const botChassis: ChassisId[] = ['race', 'oobi', 'oodi', 'classic', 'race', 'ooli', 'oopi'];
+  const botChassis: ChassisId[] = ['turbo', 'arcade', 'sportster', 'coupe', 'banana', 'supercar', 'turbo'];
   return {
     driver: drivers[seed % drivers.length],
     hat: hats[(seed * 3 + 1) % hats.length],

@@ -1,28 +1,23 @@
-# Smash Arena 3D — Complete Blueprint (v3 Overhaul: CC0 GLB Models, Volumetric VFX, PWA & Mobile Arrows)
+# Smash Arena 3D — Complete Blueprint (v4: High-Detail 3D GLB Overhaul, Mounted Weapons & Live Cloudflare Deploy)
 
-An original, joyful, sunlit 3D multiplayer kart-battle arena game inspired by *Smash Karts*' arcade philosophy — 100% original code, CC0 Kenney 3D `.glb` models with external colormap atlases, volumetric GLSL fireball/smoke blasts, procedural Web Audio SFX, full PWA installability, mobile corner-arrow controls, zero paid dependencies, built for desktop and mobile browsers, and deployed on free Cloudflare Workers + SQLite Durable Objects (`https://smashkarts.avinashpeela.in`).
+An original, joyful, sunlit 3D multiplayer kart-battle arena game inspired by *Smash Karts*' arcade philosophy — 38 verified real 3D `.glb` assets (vehicles, weapons, pickups, castles, stadium grandstands, cabins, trees, banners, pillars, crates, barrels), volumetric GLSL fireballs & smoke blasts, manual-activation `Star` / `Spiky` powers, hold-to-charge `Grenuke` catapult, subtle Rocket homing, procedural Web Audio SFX, full PWA, mobile corner arrows, and live deployment on Cloudflare Workers + SQLite Durable Objects at **`https://smashkarts.avinashpeela.in`**.
 
-> Built cleanly from public gameplay documentation, Three.js arcade patterns, and CC0 1.0 Public Domain Kenney.nl assets — never inspecting, decompiling, or reusing any proprietary APK binaries or assets.
+## v4 Asset & Gameplay Overhaul
+1. **Local Draco Decoder (`public/draco/`) & 38 Real 3D `.glb` Models (`scripts/fetch-v4-models.mjs`):**
+   - **6 Playable 3D Vehicles:** `Turbo Kart` (`kart-turbo.glb`, Draco-compressed + embedded textures), `Arcade Go-Kart` (`kart-arcade.glb`), `Sportster` (`kart-sportster.glb`), `Street Coupe` (`kart-coupe.glb`), `Banana Kart` (`kart-banana.glb`), `GT Supercar` (`kart-supercar.glb`) + procedural beveled `Classic Kart` fallback. Automatic `localStorage` migration in `ProfileStore.ts` swaps legacy v3 chassis IDs cleanly to `turbo`.
+   - **3D Weapons, Pickups & Mode Objectives:** `wpn-missile.glb`, `wpn-bomb.glb`, `wpn-grenade.glb`, `wpn-mine.glb` (with matte blast-zone ring), `wpn-minigun.glb` (with muzzle flash), `wpn-cannon.glb` (roof-mounted catapult), `prop-crate.glb` (with `?` plates), and `prop-crown.glb` (golden royal crown).
+   - **All 4 Arenas Overhauled:**
+     - **Sunny Fort:** Monumental `env-castle.glb` corner fortresses, `env-pillar.glb` keep columns, grounded KayKit shield banners (`red`/`blue`/`gold`), `env-crates.glb`, `env-barrel.glb`, `env-chest.glb`, `env-tree-lush.glb`, `env-tree-autumn.glb`, `env-rock.glb`, `cone.glb`.
+     - **Speedway Circuit:** `env-grandstand.glb`, `env-grandstand-round.glb`, `env-gantry.glb` overhead start lights, `env-pits.glb` pit garages, `env-banner-tower.glb`, `env-flag-checkers.glb`, `env-lightpost.glb`, `env-tree-lush.glb`, `cone.glb`.
+     - **Snowpark:** Real 3D `env-cabin.glb` alpine lodges with decks/stairs fitted to collision footprints, `env-pine-snow.glb` forest ring, grounded shield banners, cones, crates, barrels, rocks around the glossy frozen ice pond.
+     - **Sky Arena:** Floating grass islands with `env-pillar.glb` atop corner pedestals, grounded shield banners, stacked crates with clay pottery, lush trees, rocks, and cones over a sunlit cloud sea.
+2. **Powers & Weapons Rework:**
+   - Manual activation for **`Star Power`** and **`Spiky-Go-Round`** (`READY`/`USE` state, triggered by Space/Fire, floating preview emblem above kart, synced via WebSocket `fire` event).
+   - Real 3D **mounted weapon rigs** on every kart before firing.
+   - Subtle forward-cone **Rocket homing**, **Minigun muzzle flash**, **Mega Nuke rising mushroom column**, **Grenuke quick-tap + hold-to-charge catapult** with 3D parabolic arc & bullseye landing ring, multiplayer `vy` sync, and `sharedGeo` disposal guards across `GameEngine`, `CombatSystem`, and `ModeManager`.
+3. **Full Credits, PWA v5 & Mobile Arrows:** Credited all Poly.pizza CC-BY/CC0 authors, KayKit, Quaternius, and open-source contributors inside the Credits modal. `sw.js` bumped to `smash-arena-3d-v5`.
 
----
-
-## Strict Art & Anti-Slop Guardrails
-- **Modern Stylized Daylight PBR:** Outdoor sunlit `PMREMGenerator` sky/cloud/ground environment reflections (`scene.environmentIntensity = 0.78`), atmospheric Rayleigh sky dome shader with sun disc, crisp player-following texel-snapped `2048×2048` directional sun shadows (`PCFSoftShadowMap`, intensity `2.1`).
-- **CC0 3D GLB Models + Sculpted Fallback:** 15 verified `.glb` models in `public/models/` (`race.glb` Formula Pro default, `kart-oobi/oodi/ooli/oopi/oozi.glb`, `debris-tire/bumper/spoiler-a.glb`, `cone.glb`, `flag.glb`, `decoration-forest.glb`, `decoration-tents.glb`, `character.glb`, `cloud.glb`) plus 3 per-kit `Textures/colormap*.png` atlases mapped cleanly in `src/game/AssetLoader.ts` with `sharedGeo` disposal safety and clearcoat PBR upgrades. Procedural beveled `Classic Kart` fallback remains selectable in the Garage.
-- **Hard Bans (Zero Exceptions):** No eyebrow text/kickers above headings, no animated pulsing/blinking status dots, no dark-navy/cyan/purple neon or retro pixel/synthwave styling.
-
----
-
-## v3 Overhaul Features
-1. **Volumetric Blasts & Wreck Debris (`VolumetricVFX.ts`):** Custom GLSL displaced 3D fireball cores, soft Fresnel-feathered curling smoke clouds, dynamic blast flash `PointLight`, rocket/nuke/grenuke smoke trails, and flying GLB tire/bumper/spoiler debris on every smash.
-2. **Hold-to-Charge Catapult (`Lob-Grenuke`):** Progressive variable-power launch (`chargeRatio`), 3D parabolic dotted trajectory arc + pulsing red landing ring, and hollow outer conic-gradient charge gauge ring around the HUD weapon slot.
-3. **Progressive Speed Curve & Closer Chase Camera:** Smooth low-to-mid-to-high acceleration torque curve (`topSpeed: 25.5`, `boostSpeed: 35.5`), ramp side-rail collisions, corner camera banking, obstacle sightline pullback, and snug chase framing (`dist: 10.6, height: 6.2`).
-4. **Full PWA & Smash Karts Mobile Controls:** `manifest.webmanifest`, `sw.js` (`v4`, bypasses `/ws/` & `/api/`), `192`/`512`/SVG icons, `beforeinstallprompt` Install App button, and landscape mobile touch controls (`◄` / `►` corner steering arrows, `BRAKE`, `DRIFT`, `FIRE/HOLD`, `Auto Gas` toggle, switchable to `Stick` joystick) cleanly stacked without overlapping the timer bar.
-5. **4 Spacious Arenas & 4 Game Modes:** `Sunny Fort` (`168×168`), `Speedway Circuit` (`184×144`), `Snowpark` (`172×172`, glossy ice pond & cabins), and `Sky Arena` (`164×164`, floating islands & void Ring-Outs) playable across **Free-For-All**, **Capture the Flag**, **Hat Holder**, and **Gem Collector**, plus Garage `Kart` tab & Credits modal.
-
----
-
-## Verification & Free Cloud Deployment
-- Automated multi-case **Playwright + Chrome `.webm` video QA** (`scripts/qa-suite.mjs`) using native `MediaRecorder` VP8 across desktop Lobby/Garage (`Formula Pro` & `Oobi`), Sunny Fort driving/charge-catapult/volumetric blasts, Snowpark ice drift, Sky Arena ring-out kill-cam, mobile landscape `844×390` + PWA, all 4 modes, and 2-tab room-code multiplayer.
-- Clean project-scoped Git repository pushed to GitHub (`https://github.com/peelaavinash04-hash/smash-arena-3d`).
-- **Cloudflare Workers Static Assets + SQLite Durable Objects (`MatchRoom`)** configured for **`smashkarts.avinashpeela.in`** (`wrangler.jsonc`, verified `wrangler deploy --dry-run`; run `npx wrangler login; npx wrangler deploy` to publish live).
+## Verification & Deployment
+- **Build:** `npm run build` (`tsc --noEmit && vite build`) — `0` errors.
+- **Playwright `.webm` Video & Visual QA (`scripts/qa-suite.mjs`):** `38/38` GLB assets loaded, `0` failed, `0` console/page errors; manual `Spiky-Go-Round` verified (`armedBefore: true -> armedAfter: false, spikyLeftAfter: 9`); all 4 modes pass (`ffa`/`ctf`/`hat`/`gems`); 2-browser room-code multiplayer verified.
+- **GitHub & Live Cloudflare:** Pushed on `main` to `https://github.com/peelaavinash04-hash/smash-arena-3d` and deployed live via Cloudflare Workers Static Assets + SQLite Durable Objects (`MatchRoom`) to **`https://smashkarts.avinashpeela.in`**.

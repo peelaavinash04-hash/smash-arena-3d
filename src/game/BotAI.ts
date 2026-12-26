@@ -83,22 +83,26 @@ export class BotAI {
       targetZ = nearestBox.z;
     }
 
-    // Fire opportunistically if carrying weapon & target locked for >= 0.65s
+    // Fire or activate buff/orbit powers opportunistically!
     if (bot.carryingFlag === null && bot.weapon && nearestEnemy) {
-      const ang = Math.abs(normalizeAngle(Math.atan2(nearestEnemy.x - bot.x, nearestEnemy.z - bot.z) - bot.yaw));
       const def = WEAPONS[bot.weapon];
-      const inSight =
-        (def.kind === 'mine' && nearestEnemyDist < 18) ||
-        (def.kind === 'lob' && nearestEnemyDist < 40 && ang < 0.34) ||
-        (def.kind === 'straight' && nearestEnemyDist < 50 && ang < 0.24);
-
-      if (inSight) {
-        this.lockTimer += dt;
-        if (this.lockTimer >= 0.65 && bot.weaponCooldown <= 0) {
-          wantFire = def.kind === 'mine' ? Math.random() < 0.06 : true;
-        }
+      if (bot.weaponArmed && (def.kind === 'buff' || def.kind === 'orbit')) {
+        if (nearestEnemyDist < 34) wantFire = true;
       } else {
-        this.lockTimer = 0;
+        const ang = Math.abs(normalizeAngle(Math.atan2(nearestEnemy.x - bot.x, nearestEnemy.z - bot.z) - bot.yaw));
+        const inSight =
+          (def.kind === 'mine' && nearestEnemyDist < 18) ||
+          (def.kind === 'lob' && nearestEnemyDist < 40 && ang < 0.34) ||
+          (def.kind === 'straight' && nearestEnemyDist < 50 && ang < 0.24);
+
+        if (inSight) {
+          this.lockTimer += dt;
+          if (this.lockTimer >= 0.65 && bot.weaponCooldown <= 0) {
+            wantFire = def.kind === 'mine' ? Math.random() < 0.06 : true;
+          }
+        } else {
+          this.lockTimer = 0;
+        }
       }
     } else {
       this.lockTimer = 0;

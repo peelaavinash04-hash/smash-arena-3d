@@ -266,6 +266,9 @@ export class GameEngine {
         myGrounded: this.myKart?.grounded ?? false,
         myOnIce: this.myKart?.onIce ?? false,
         myWeapon: this.myKart?.weapon ?? null,
+        myWeaponArmed: this.myKart?.weaponArmed ?? false,
+        myStarLeft: Number((this.myKart?.starLeft ?? 0).toFixed(2)),
+        mySpikyLeft: Number((this.myKart?.spikyLeft ?? 0).toFixed(2)),
         myChargeRatio: Number(this.chargeRatio.toFixed(2)),
         myCarryingFlag: this.myKart?.carryingFlag ?? null,
         myHasCrown: this.myKart?.hasCrown ?? false,
@@ -620,8 +623,8 @@ export class GameEngine {
     this.combat.onBoxPickup = (boxIndex, pickerId) => {
       if (this.isMultiplayer) this.net.send({ type: 'box-pickup', boxIndex, pickerId });
     };
-    this.combat.onFireBroadcast = (ownerId, weapon, x, y, z, yaw, speed, seq) => {
-      if (this.isMultiplayer) this.net.send({ type: 'fire', ownerId, weapon, x, y, z, yaw, speed, seq });
+    this.combat.onFireBroadcast = (ownerId, weapon, x, y, z, yaw, speed, seq, vy) => {
+      if (this.isMultiplayer) this.net.send({ type: 'fire', ownerId, weapon, x, y, z, yaw, speed, seq, vy });
     };
     this.combat.onHitBroadcast = (victimId, attackerId, damage, weapon, kx, ky, kz) => {
       if (this.isMultiplayer) this.net.send({ type: 'hit', victimId, attackerId, damage, weapon, kx, ky, kz });
@@ -739,7 +742,16 @@ export class GameEngine {
     } else if (msg.type === 'mode-state' && !this.net.isHost()) {
       this.modeManager?.applySyncPayload(msg.payload, this.karts);
     } else if (msg.type === 'fire') {
-      this.combat.spawnProjectile(msg.ownerId, msg.weapon, msg.x, msg.y, msg.z, msg.yaw, msg.speed, true);
+      if (msg.weapon === 'star' || msg.weapon === 'spiky') {
+        const owner = this.karts.find((k) => k.id === msg.ownerId);
+        if (owner) {
+          owner.weapon = msg.weapon;
+          owner.weaponArmed = true;
+          owner.activateBuffWeapon();
+        }
+      } else {
+        this.combat.spawnProjectile(msg.ownerId, msg.weapon, msg.x, msg.y, msg.z, msg.yaw, msg.speed, true, msg.vy);
+      }
     } else if (msg.type === 'box-pickup') {
       this.combat.markBoxPicked(msg.boxIndex);
     } else if (msg.type === 'hit') {
@@ -843,6 +855,7 @@ export class GameEngine {
       mySmashes: this.myKart.smashes,
       myDeaths: this.myKart.deaths,
       myWeapon: this.myKart.weapon,
+      myWeaponArmed: this.myKart.weaponArmed,
       myAmmo: this.myKart.ammo,
       myWeaponTimeLeft: this.myKart.weaponTimeLeft,
       myWeaponMaxTime: this.myKart.weaponMaxTime,
@@ -1008,14 +1021,14 @@ export class GameEngine {
         this.combat.emitExhaustPuff(k);
       }
 
-      // Hold-to-charge catapult for player's Lob-Grenuke!
+      // Hold-to-charge catapult for player's Lob-Grenuke (supports quick-tap + hold during cooldown)!
       if (k.isMe && this.combat) {
         if (k.weapon === 'grenuke' && k.carryingFlag === null) {
           if (input.fire) {
             this.wasCharging = true;
             this.chargeRatio = Math.min(1, this.chargeRatio + dt * 0.95);
-          } else if (this.wasCharging) {
-            this.combat.fireFromKart(k, true, this.chargeRatio);
+          } else if (this.wasCharging && k.weaponCooldown <= 0) {
+            this.combat.fireFromKart(k, true, Math.max(0.08, this.chargeRatio));
             this.wasCharging = false;
             this.chargeRatio = 0;
           }
